@@ -1,3 +1,5 @@
+import Dexie from "dexie";
+
 import {
   RecurrenceInstanceRecord,
   RecurrenceRuleRecord,
@@ -265,32 +267,15 @@ function getLimitedEndMonth(startMonthRef: string, maxCycles: number) {
   return shiftMonthRef(startMonthRef, Math.max(maxCycles - 1, 0));
 }
 
-async function updateRuleProgress(rule: RecurrenceRuleRecord) {
-  const db = getDexieDb();
-  const generated = await listRuleTransactions(rule.ownerScope, rule.id);
-  const generatedCycles = generated.filter((tx) => tx.source === "recurrence_generated").length;
-
-  const nextRule: RecurrenceRuleRecord = {
-    ...rule,
-    generatedCycles,
-    updatedAt: new Date().toISOString(),
-  };
-
-  if (rule.recurrenceType === "limited" && rule.maxCycles && generatedCycles >= rule.maxCycles) {
-    nextRule.isActive = false;
-  }
-
-  await db.recurrenceRules.put(nextRule);
-  return nextRule;
-}
-
-export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScope = getActiveOwnerScope()): Promise<RecurrenceRuleRecord> {
-  assertLocalStorageAvailable();
-
-  const now = new Date().toISOString();
-  const db = getDexieDb();
-  const rule: RecurrenceRuleRecord = {
-    id: crypto.randomUUID(),
+/** Pure: maps a rule input to the stored rule record (no DB access). */
+export function buildRecurrenceRuleRecord(
+  input: RecurrenceRuleInput,
+  ownerScope: string,
+  now: string = new Date().toISOString(),
+  id: string = crypto.randomUUID(),
+): RecurrenceRuleRecord {
+  return {
+    id,
     ownerScope,
     dayOfMonth: input.dayOfMonth,
     recurrenceType: input.recurrenceType,
@@ -310,33 +295,33 @@ export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScop
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScope = getActiveOwnerScope()): Promise<RecurrenceRuleRecord> {
+  assertLocalStorageAvailable();
+
+  const db = getDexieDb();
+  const rule = buildRecurrenceRuleRecord(input, ownerScope);
 
   await db.recurrenceRules.put(rule);
   return rule;
 }
 
-export async function reconcileRecurrence(ownerScope = getActiveOwnerScope(), referenceDate = new Date()) {
-  assertLocalStorageAvailable();
+async function reconcileRule(rule: RecurrenceRuleRecord, projectionHorizon: string) {
   const db = getDexieDb();
-  const activeRules = await db.recurrenceRules
-    .toCollection()
-    .filter((rule) => rule.ownerScope === ownerScope && rule.isActive)
-    .toArray();
+  const startMonthRef = getStartMonthRef(rule);
+  if (compareMonthRef(startMonthRef, projectionHorizon) > 0) {
+    return;
+  }
 
-  const projectionHorizon = getProjectionHorizon(referenceDate);
+  let endMonthRef = projectionHorizon;
+  if (rule.recurrenceType === "limited") {
+    const maxCycles = rule.maxCycles ?? 1;
+    endMonthRef = getLimitedEndMonth(startMonthRef, maxCycles);
+  }
 
-  for (const rule of activeRules) {
-    const startMonthRef = getStartMonthRef(rule);
-    if (compareMonthRef(startMonthRef, projectionHorizon) > 0) {
-      continue;
-    }
-
-    let endMonthRef = projectionHorizon;
-    if (rule.recurrenceType === "limited") {
-      const maxCycles = rule.maxCycles ?? 1;
-      endMonthRef = getLimitedEndMonth(startMonthRef, maxCycles);
-    }
-
+  // One atomic unit per rule: occurrences and the rule's progress are committed together.
+  await db.transaction("rw", [db.transactions, db.recurrenceRules, db.recurrenceInstances], async () => {
     for (let cursor = startMonthRef; compareMonthRef(cursor, endMonthRef) <= 0; cursor = shiftMonthRef(cursor, 1)) {
       if (rule.recurrenceType === "unlimited" && rule.unlimitedMode === "manual") {
         await ensureManualPendingOccurrence(rule, cursor);
@@ -345,17 +330,77 @@ export async function reconcileRecurrence(ownerScope = getActiveOwnerScope(), re
       }
     }
 
-    const updatedRule: RecurrenceRuleRecord = {
-      ...rule,
-      projectionUntilMonthRef: projectionHorizon,
-      lastProcessedMonthRef: endMonthRef,
-      updatedAt: new Date().toISOString(),
-    };
+    const generated = await listRuleTransactions(rule.ownerScope, rule.id);
+    const generatedCycles = generated.filter((tx) => tx.source === "recurrence_generated").length;
+    const isActive = rule.recurrenceType === "limited" && rule.maxCycles && generatedCycles >= rule.maxCycles ? false : rule.isActive;
 
-    await db.recurrenceRules.put(updatedRule);
+    const changed =
+      rule.projectionUntilMonthRef !== projectionHorizon ||
+      rule.lastProcessedMonthRef !== endMonthRef ||
+      rule.generatedCycles !== generatedCycles ||
+      rule.isActive !== isActive;
 
-    await updateRuleProgress(updatedRule);
+    if (changed) {
+      await db.recurrenceRules.put({
+        ...rule,
+        projectionUntilMonthRef: projectionHorizon,
+        lastProcessedMonthRef: endMonthRef,
+        generatedCycles,
+        isActive,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  });
+}
+
+async function runReconcile(ownerScope: string, referenceDate: Date) {
+  const db = getDexieDb();
+  // Boolean `isActive` is not a valid IndexedDB key, so [ownerScope+isActive] never indexes anything;
+  // [ownerScope+dayOfMonth] (numeric) scopes the read to this owner without scanning other owners' rules.
+  const activeRules = await db.recurrenceRules
+    .where("[ownerScope+dayOfMonth]")
+    .between([ownerScope, Dexie.minKey], [ownerScope, Dexie.maxKey])
+    .filter((rule) => rule.isActive)
+    .toArray();
+
+  const projectionHorizon = getProjectionHorizon(referenceDate);
+
+  for (const rule of activeRules) {
+    await reconcileRule(rule, projectionHorizon);
   }
+}
+
+type ReconcileEntry = { run: Promise<void>; queued: Promise<void> | null };
+const reconcileInFlight = new Map<string, ReconcileEntry>();
+
+function launchReconcile(ownerScope: string, referenceDate: Date): Promise<void> {
+  const entry: ReconcileEntry = { run: Promise.resolve(), queued: null };
+  entry.run = runReconcile(ownerScope, referenceDate).finally(() => {
+    if (reconcileInFlight.get(ownerScope) === entry) {
+      reconcileInFlight.delete(ownerScope);
+    }
+  });
+  reconcileInFlight.set(ownerScope, entry);
+  return entry.run;
+}
+
+/**
+ * Concurrent calls for the same owner never overlap: callers that arrive while a run is in flight
+ * share ONE follow-up run that starts after it finishes (so rule edits made after the in-flight run
+ * read its rules are still picked up, and no duplicate instances/transactions are produced).
+ */
+export async function reconcileRecurrence(ownerScope = getActiveOwnerScope(), referenceDate = new Date()) {
+  assertLocalStorageAvailable();
+  const inFlight = reconcileInFlight.get(ownerScope);
+  if (!inFlight) {
+    return launchReconcile(ownerScope, referenceDate);
+  }
+
+  if (!inFlight.queued) {
+    inFlight.queued = inFlight.run.catch(() => undefined).then(() => launchReconcile(ownerScope, referenceDate));
+  }
+
+  return inFlight.queued;
 }
 
 export async function listRecurrenceRules(ownerScope = getActiveOwnerScope(), referenceDate = new Date()): Promise<RecurrenceRuleListItem[]> {

@@ -1,4 +1,6 @@
-import { getMonthlySummaryContext, listCurrentMonthTransactions, listFullTransactionsHistoryRows } from "@/lib/repositories/monthly-summary-repository";
+import { buildFullTransactionsHistoryRows, buildMonthlySummaryContext } from "@/lib/repositories/monthly-summary-repository";
+import { listTransactions } from "@/lib/repositories/transaction-repository";
+import { buildCurrentMonthRows } from "@/lib/services/current-month-expenses";
 import { buildHistoricalTotalBalance, buildMonthlyTransactionHistoryGroups } from "@/lib/services/dashboard-history-mapper";
 import { selectSeriesWindowByMode } from "@/lib/services/dashboard-series-window";
 import { listPendingRecurrenceInstances, reconcileRecurrence } from "@/lib/services/recurrence-service";
@@ -42,8 +44,11 @@ export async function getLocalDashboardSummary(months: number, mode: DashboardVi
     assertLocalStorageAvailable();
     const ownerScope = getActiveOwnerScope();
     await reconcileRecurrence(ownerScope);
-    const summaryContext = await getMonthlySummaryContext(null, ownerScope);
-    const currentMonthRef = toLocalCivilMonthRef(new Date());
+    // Single read of the owner's transactions; every derived view below reuses this list.
+    const transactions = await listTransactions({}, ownerScope);
+    const summaryContext = buildMonthlySummaryContext(transactions, null);
+    const now = new Date();
+    const currentMonthRef = toLocalCivilMonthRef(now);
     const currentMonthPoint = summaryContext.series.find((point) => point.monthRef === currentMonthRef) ?? {
       monthRef: currentMonthRef,
       month: "",
@@ -53,8 +58,8 @@ export async function getLocalDashboardSummary(months: number, mode: DashboardVi
     };
     const areaSeries = selectSeriesWindowByMode(summaryContext.series, months, mode);
     const historicalBalance = buildHistoricalTotalBalance(areaSeries);
-    const currentMonthTransactions = await listCurrentMonthTransactions(new Date(), ownerScope);
-    const fullTransactionsHistoryRows = await listFullTransactionsHistoryRows(ownerScope);
+    const currentMonthTransactions = buildCurrentMonthRows(transactions, now);
+    const fullTransactionsHistoryRows = buildFullTransactionsHistoryRows(transactions);
     const recurrencePendingConfirmations = await listPendingRecurrenceInstances(ownerScope);
     const fullTransactionsHistoryGroups = buildMonthlyTransactionHistoryGroups(fullTransactionsHistoryRows);
 
