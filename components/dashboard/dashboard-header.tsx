@@ -1,5 +1,3 @@
-"use client";
-
 import { uiText } from "@/lib/i18n/ui-text";
 import { ReactNode } from "react";
 
