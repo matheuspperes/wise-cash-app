@@ -16,6 +16,3 @@ export async function listCurrentMonthTransactionRows(referenceDate: Date = new 
     .sort((a, b) => (a.transactionDate < b.transactionDate ? 1 : -1))
     .map(mapTransactionToCurrentMonthRow);
 }
-
-// Legacy alias retained for compatibility with existing imports.
-export const listCurrentMonthExpenseRows = listCurrentMonthTransactionRows;

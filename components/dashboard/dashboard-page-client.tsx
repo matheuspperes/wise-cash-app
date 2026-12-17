@@ -1,5 +1,6 @@
 "use client";
 
+import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { DashboardEmpty, DashboardError } from "@/components/dashboard/dashboard-feedback";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DashboardLoading } from "@/components/dashboard/dashboard-loading";
@@ -84,8 +85,6 @@ export function DashboardPageClient() {
   const recurrencesViewHref = useMemo(() => "/transactions?view=recurrences", []);
   const transactionsCreateHref = useMemo(() => "/transactions?view=new", []);
   const dataViewHref = useMemo(() => "/data", []);
-  const showGlobalActions = true;
-  const showBackToDashboard = false;
   const ctaPaddingClasses = "h-10 px-4 py-2 text-sm";
 
   useEffect(() => {
@@ -99,9 +98,9 @@ export function DashboardPageClient() {
       void query.refetch();
     };
 
-    window.addEventListener("wisecash:transactions-mutated", onTransactionsMutated);
+    window.addEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
     return () => {
-      window.removeEventListener("wisecash:transactions-mutated", onTransactionsMutated);
+      window.removeEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
     };
   }, [query]);
 
@@ -150,47 +149,33 @@ export function DashboardPageClient() {
       <DashboardHeader
         controls={(
           <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto md:gap-3">
-            {showGlobalActions ? (
-              <>
-                <Button
-                  asChild
-                  className={`${ctaPaddingClasses} btn-visual-secondary`}
-                  size="md"
-                  variant="secondary"
-                >
-                  <Link aria-label="Dados" href={dataViewHref}>Dados</Link>
-                </Button>
-                <Button
-                  asChild
-                  className={`${ctaPaddingClasses} btn-visual-secondary`}
-                  size="md"
-                  variant="secondary"
-                >
-                  <Link aria-label="Transações" href={transactionsHistoryHref}>Transações</Link>
-                </Button>
-                <Button
-                  asChild
-                  className={`${ctaPaddingClasses} btn-visual-secondary`}
-                  size="md"
-                  variant="secondary"
-                >
-                  <Link aria-label="Recorrências" href={recurrencesViewHref}>Recorrências</Link>
-                </Button>
-                <Button asChild className={`${ctaPaddingClasses} bg-[var(--primary-cta)] text-white shadow-elevated hover:brightness-110`} size="md">
-                  <Link aria-label="Nova Transação" href={transactionsCreateHref}>Nova Transação</Link>
-                </Button>
-              </>
-            ) : null}
-            {showBackToDashboard ? (
-              <Button
-                asChild
-                className={`${ctaPaddingClasses} btn-visual-secondary`}
-                size="md"
-                variant="secondary"
-              >
-                <Link aria-label="Voltar ao Dashboard" href="/">Voltar ao Dashboard</Link>
-              </Button>
-            ) : null}
+            <Button
+              asChild
+              className={`${ctaPaddingClasses} btn-visual-secondary`}
+              size="md"
+              variant="secondary"
+            >
+              <Link aria-label="Dados" href={dataViewHref}>Dados</Link>
+            </Button>
+            <Button
+              asChild
+              className={`${ctaPaddingClasses} btn-visual-secondary`}
+              size="md"
+              variant="secondary"
+            >
+              <Link aria-label="Transações" href={transactionsHistoryHref}>Transações</Link>
+            </Button>
+            <Button
+              asChild
+              className={`${ctaPaddingClasses} btn-visual-secondary`}
+              size="md"
+              variant="secondary"
+            >
+              <Link aria-label="Recorrências" href={recurrencesViewHref}>Recorrências</Link>
+            </Button>
+            <Button asChild className={`${ctaPaddingClasses} bg-[var(--primary-cta)] text-white shadow-elevated hover:brightness-110`} size="md">
+              <Link aria-label="Nova Transação" href={transactionsCreateHref}>Nova Transação</Link>
+            </Button>
           </div>
         )}
       />

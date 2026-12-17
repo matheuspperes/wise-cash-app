@@ -1,7 +1,8 @@
 "use client";
 
+import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { parseCsvText } from "@/lib/services/csv-parser";
-import { csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
+import { CSV_TEMPLATE_HEADERS, csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
 import { normalizeCsvToTransactionInput, normalizeText } from "@/lib/formatting/csv-normalization";
 import { transactionSchema, TransactionInput } from "@/lib/validation/transaction-schema";
 import { bulkCreateFromCsv, listLocalTransactions } from "@/lib/services/local-transactions-gateway";
@@ -21,19 +22,11 @@ export type CsvImportPreview = {
   knownCategories: string[];
 };
 
-const MODEL_HEADERS = [
-  'Nome',
-  'Tipo',
-  'Categoria',
-  'Valor',
-  'Data',
-  'Observacoes',
-  'Recorrencia Ativa',
-  'Dia da Recorrencia',
-  'Tipo da Recorrencia',
-  'Quantidade de Meses',
-  'Modo da Recorrencia',
-];
+const MODEL_HEADERS = CSV_TEMPLATE_HEADERS;
+
+function buildDuplicateKey(parts: { name: string; type: string; amount: number; transactionDate: string; category: string }) {
+  return `${parts.name.trim().toLowerCase()}|${parts.type}|${String(parts.amount)}|${parts.transactionDate}|${parts.category.trim().toLowerCase()}`;
+}
 
 export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> {
   const { headers, rows } = parseCsvText(text);
@@ -68,7 +61,7 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
       knownCategories.set(categoryKey, categoryLabel);
     }
 
-    const key = `${tx.name.trim().toLowerCase()}|${tx.type}|${String(tx.amount)}|${tx.transactionDate}|${categoryLabel.trim().toLowerCase()}`;
+    const key = buildDuplicateKey({ name: tx.name, type: tx.type, amount: tx.amount, transactionDate: tx.transactionDate, category: categoryLabel });
     existingKeySet.add(key);
   }
 
@@ -123,7 +116,7 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
     }
 
     // Duplicate detection
-    const key = `${input.name.trim().toLowerCase()}|${input.type}|${String(input.amount)}|${input.transactionDate}|${input.categoryId.trim().toLowerCase()}`;
+    const key = buildDuplicateKey({ name: input.name, type: input.type, amount: input.amount, transactionDate: input.transactionDate, category: input.categoryId });
     if (existingKeySet.has(key)) {
       errors.push({ lineNumber, field: 'duplicate', message: 'Linha duplicada: transacao ja existe', value: `${input.name}` });
       return;
@@ -151,14 +144,14 @@ export async function confirmCsvImport(preview: CsvImportPreview) {
   const existingItems = existing.items ?? [];
   const existingKeySet = new Set<string>();
   for (const tx of existingItems) {
-    const key = `${tx.name.trim().toLowerCase()}|${tx.type}|${String(tx.amount)}|${tx.transactionDate}|${(tx.categoryName || tx.categoryId || '').trim().toLowerCase()}`;
+    const key = buildDuplicateKey({ name: tx.name, type: tx.type, amount: tx.amount, transactionDate: tx.transactionDate, category: tx.categoryName || tx.categoryId || '' });
     existingKeySet.add(key);
   }
 
   const toCreate = preview.validRows
     .map((row) => row.input)
     .filter((input) => {
-      const key = `${input.name.trim().toLowerCase()}|${input.type}|${String(input.amount)}|${input.transactionDate}|${input.categoryId.trim().toLowerCase()}`;
+      const key = buildDuplicateKey({ name: input.name, type: input.type, amount: input.amount, transactionDate: input.transactionDate, category: input.categoryId });
       if (existingKeySet.has(key)) {
         duplicateSkipped += 1;
         return false;
@@ -172,7 +165,7 @@ export async function confirmCsvImport(preview: CsvImportPreview) {
 
   // notify app of mutation
   try {
-    window.dispatchEvent(new Event('wisecash:transactions-mutated'));
+    window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
   } catch {
     // ignore in non-browser contexts
   }

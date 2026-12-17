@@ -3,6 +3,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/formatting/ptbr";
 import { uiText } from "@/lib/i18n/ui-text";
 import { correctCategoryLabel } from "@/lib/ui/category-label-corrections";
@@ -16,14 +17,9 @@ type Props = {
   onDeleteCancel?: () => void;
 };
 
-function buildMonthRef(date = new Date()) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${date.getFullYear()}-${month}`;
-}
-
 export function MonthlyExpenseHistoryAccordion({ groups, isLoading = false, onEditRow, onDeleteRow, onDeleteCancel }: Props) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const currentMonthRef = buildMonthRef();
+  const currentMonthRef = toLocalCivilMonthRef();
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-5 shadow-card">

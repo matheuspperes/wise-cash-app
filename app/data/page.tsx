@@ -18,7 +18,6 @@ export default function DataImportPage() {
   const [isParsing, setIsParsing] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
@@ -103,16 +102,17 @@ export default function DataImportPage() {
 
   const onExport = async (params?: { from?: string; to?: string }) => {
     setIsExporting(true);
-    const csv = await exportCsvTemplate(params);
-    downloadCsvFile("transacoes.csv", csv);
-    setIsExporting(false);
+    try {
+      const csv = await exportCsvTemplate(params);
+      downloadCsvFile("transacoes.csv", csv);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
-  const onDownloadModel = async () => {
-    setIsDownloadingModel(true);
+  const onDownloadModel = () => {
     const csv = buildEmptyCsvTemplate();
     downloadCsvFile("modelo-transacoes.csv", csv);
-    setIsDownloadingModel(false);
   };
 
   return (
@@ -141,7 +141,7 @@ export default function DataImportPage() {
       </div>
 
       <div className="flex h-full flex-col">
-        <ModelDownloadCard onDownload={onDownloadModel} isDownloading={isDownloadingModel} />
+        <ModelDownloadCard onDownload={onDownloadModel} />
       </div>
     </main>
   );

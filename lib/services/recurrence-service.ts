@@ -7,8 +7,7 @@ import {
   TxType,
 } from "@/lib/repositories/local-finance-contracts";
 import { createTransaction, updateTransaction } from "@/lib/repositories/transaction-repository";
-import { ensureCivilDateNormalization } from "@/lib/services/civil-date-migration";
-import { buildCivilDateFromParts as buildCivilDateString, buildCivilMonthRefFromParts as buildCivilMonthRefString, normalizeCivilDateString, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { buildCivilDateFromParts, buildCivilMonthRefFromParts, normalizeCivilDateString, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
 import { getDexieDb } from "@/lib/storage/dexie-db";
 import { assertLocalStorageAvailable } from "@/lib/storage/local-storage-health";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
@@ -74,40 +73,24 @@ export type RecurrenceRuleUpdateInput = {
 
 type PendingLike = Pick<RecurrencePendingItem, "id" | "dueDate" | "monthRef">;
 
-function buildMonthRefFromParts(year: number, monthIndex: number) {
-  return buildCivilMonthRefString(year, monthIndex);
-}
-
-function toMonthRef(value: Date | string) {
-  return toLocalCivilMonthRef(value);
-}
-
 function shiftMonthRef(monthRef: string, delta: number) {
   const [year, month] = monthRef.split("-").map((item) => Number(item));
   const totalMonths = year * 12 + (month - 1) + delta;
   const nextYear = Math.floor(totalMonths / 12);
   const nextMonthIndex = ((totalMonths % 12) + 12) % 12;
-  return buildMonthRefFromParts(nextYear, nextMonthIndex);
+  return buildCivilMonthRefFromParts(nextYear, nextMonthIndex);
 }
 
 function compareMonthRef(left: string, right: string) {
   return left.localeCompare(right);
 }
 
-function parseLocalDateLike(value: string | Date) {
-  return toLocalCivilDate(value);
-}
-
 function isValidDate(value: Date) {
   return Number.isFinite(value.getTime());
 }
 
-export function normalizeRecurrenceCivilDate(value: string | Date) {
-  return normalizeCivilDateString(value);
-}
-
 export function isSameLocalMonthYear(dateLike: string | Date, referenceDate = new Date()) {
-  const date = parseLocalDateLike(dateLike);
+  const date = toLocalCivilDate(dateLike);
   if (!isValidDate(date)) {
     return false;
   }
@@ -116,8 +99,8 @@ export function isSameLocalMonthYear(dateLike: string | Date, referenceDate = ne
 }
 
 export function comparePendingRecurrenceItems(left: PendingLike, right: PendingLike) {
-  const leftDate = parseLocalDateLike(left.dueDate);
-  const rightDate = parseLocalDateLike(right.dueDate);
+  const leftDate = toLocalCivilDate(left.dueDate);
+  const rightDate = toLocalCivilDate(right.dueDate);
 
   if (isValidDate(leftDate) && isValidDate(rightDate)) {
     const timeDelta = leftDate.getTime() - rightDate.getTime();
@@ -144,13 +127,7 @@ export function filterPendingRecurrenceItemsForCurrentMonth(
 }
 
 function getLastDayOfMonth(year: number, monthIndex: number) {
-  if (monthIndex === 1) {
-    const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-    return isLeapYear ? 29 : 28;
-  }
-
-  const monthLengths = [31, 0, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return monthLengths[monthIndex];
+  return new Date(year, monthIndex + 1, 0).getDate();
 }
 
 function resolveDueDate(monthRef: string, dayOfMonth: number) {
@@ -158,22 +135,23 @@ function resolveDueDate(monthRef: string, dayOfMonth: number) {
   const monthIndex = month - 1;
   const lastDay = getLastDayOfMonth(year, monthIndex);
   const resolvedDay = Math.min(dayOfMonth, lastDay);
-  return buildCivilDateString(year, monthIndex, resolvedDay);
+  return buildCivilDateFromParts(year, monthIndex, resolvedDay);
 }
 
 function toEffectiveMonthRef(date = new Date()) {
-  return shiftMonthRef(toMonthRef(date), 1);
+  return shiftMonthRef(toLocalCivilMonthRef(date), 1);
 }
 
 function getProjectionHorizon(referenceDate: Date) {
-  const currentMonthRef = toMonthRef(referenceDate);
+  const currentMonthRef = toLocalCivilMonthRef(referenceDate);
   const endOfYearMonthRef = `${referenceDate.getFullYear()}-12`;
   const oneYearAheadMonthRef = shiftMonthRef(currentMonthRef, 12);
   return compareMonthRef(endOfYearMonthRef, oneYearAheadMonthRef) >= 0 ? endOfYearMonthRef : oneYearAheadMonthRef;
 }
 
+// Intentional (confirmed by the owner): the first generated cycle is the month AFTER startDate's month.
 function getStartMonthRef(rule: RecurrenceRuleRecord) {
-  return shiftMonthRef(toMonthRef(rule.startDate), 1);
+  return shiftMonthRef(toLocalCivilMonthRef(rule.startDate), 1);
 }
 
 function getMonthsRemaining(rule: RecurrenceRuleRecord) {
@@ -308,7 +286,6 @@ async function updateRuleProgress(rule: RecurrenceRuleRecord) {
 
 export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScope = getActiveOwnerScope()): Promise<RecurrenceRuleRecord> {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
 
   const now = new Date().toISOString();
   const db = getDexieDb();
@@ -328,7 +305,7 @@ export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScop
     templateCategoryName: input.template.categoryName,
     templateAmount: input.template.amount,
     templateNotes: input.template.notes,
-    startDate: normalizeRecurrenceCivilDate(input.template.startDate),
+    startDate: normalizeCivilDateString(input.template.startDate),
     isActive: true,
     createdAt: now,
     updatedAt: now,
@@ -340,7 +317,6 @@ export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScop
 
 export async function reconcileRecurrence(ownerScope = getActiveOwnerScope(), referenceDate = new Date()) {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
   const activeRules = await db.recurrenceRules
     .toCollection()
@@ -384,7 +360,6 @@ export async function reconcileRecurrence(ownerScope = getActiveOwnerScope(), re
 
 export async function listRecurrenceRules(ownerScope = getActiveOwnerScope(), referenceDate = new Date()): Promise<RecurrenceRuleListItem[]> {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
   const rules = await db.recurrenceRules
     .toCollection()
@@ -411,7 +386,6 @@ export async function listRecurrenceRules(ownerScope = getActiveOwnerScope(), re
 
 export async function listPendingRecurrenceInstances(ownerScope = getActiveOwnerScope()): Promise<RecurrencePendingItem[]> {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
   const pending = await db.recurrenceInstances
     .where("[ownerScope+status+monthRef]")
@@ -435,7 +409,6 @@ export async function listPendingRecurrenceInstances(ownerScope = getActiveOwner
 
 export async function confirmPendingRecurrenceInstance(id: string, ownerScope = getActiveOwnerScope()) {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
 
   return await db.transaction("rw", [db.recurrenceInstances, db.transactions], async () => {
@@ -481,7 +454,6 @@ export async function confirmPendingRecurrenceInstance(id: string, ownerScope = 
 
 export async function cancelPendingRecurrenceInstance(id: string, ownerScope = getActiveOwnerScope()) {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
 
   return await db.transaction("rw", db.recurrenceInstances, async () => {
@@ -512,7 +484,6 @@ export async function updateRecurrenceRuleForFutureCycles(
   effectiveFromMonthRef = toEffectiveMonthRef(),
 ) {
   assertLocalStorageAvailable();
-  await ensureCivilDateNormalization();
   const db = getDexieDb();
   const current = await db.recurrenceRules.get(recurrenceRuleId);
   if (!current || current.ownerScope !== ownerScope) {
@@ -544,12 +515,12 @@ export async function updateRecurrenceRuleForFutureCycles(
   // Existing manual pending instances keep their snapshot unchanged by design.
   const generatedTransactions = await listRuleTransactions(ownerScope, recurrenceRuleId);
   const futureTransactions = generatedTransactions.filter((tx) => {
-    const txMonthRef = toMonthRef(tx.transactionDate);
+    const txMonthRef = toLocalCivilMonthRef(tx.transactionDate);
     return compareMonthRef(txMonthRef, effectiveFromMonthRef) >= 0;
   });
 
   for (const tx of futureTransactions) {
-    const txMonthRef = toMonthRef(tx.transactionDate);
+    const txMonthRef = toLocalCivilMonthRef(tx.transactionDate);
     const nextDueDate = resolveDueDate(txMonthRef, nextRule.dayOfMonth);
     await updateTransaction(
       tx.id,

@@ -70,9 +70,7 @@ export function parseCsvText(text: string) {
   }
 
   // push last cell/row if any
-  if (inQuotes) {
-    // Unterminated quoted field; still push what we have
-  }
+  // An unterminated quoted field is kept as-is.
   if (cell !== '' || cur.length > 0) {
     cur.push(cell);
     rows.push(cur);
