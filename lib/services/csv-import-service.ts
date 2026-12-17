@@ -3,7 +3,7 @@
 import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { parseCsvText } from "@/lib/services/csv-parser";
 import { CSV_TEMPLATE_HEADERS, csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
-import { normalizeCsvToTransactionInput, normalizeText } from "@/lib/formatting/csv-normalization";
+import { normalizeCsvToTransactionInput, restoreCsvFormula } from "@/lib/formatting/csv-normalization";
 import { transactionSchema, TransactionInput } from "@/lib/validation/transaction-schema";
 import { bulkCreateFromCsv, listLocalTransactions } from "@/lib/services/local-transactions-gateway";
 import { getCategoryPresetsByType } from "@/lib/ui/transaction-category-presets";
@@ -23,6 +23,12 @@ export type CsvImportPreview = {
 };
 
 const MODEL_HEADERS = CSV_TEMPLATE_HEADERS;
+
+const FORMULA_TEXT_FIELDS = new Set(['Nome', 'Categoria', 'Observacoes']);
+
+function displayRawValue(field: string, value: string | undefined) {
+  return value !== undefined && FORMULA_TEXT_FIELDS.has(field) ? restoreCsvFormula(value.trim()) : value;
+}
 
 function buildDuplicateKey(parts: { name: string; type: string; amount: number; transactionDate: string; category: string }) {
   return `${parts.name.trim().toLowerCase()}|${parts.type}|${String(parts.amount)}|${parts.transactionDate}|${parts.category.trim().toLowerCase()}`;
@@ -77,7 +83,7 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
     const result = csvTemplateRowSchema.safeParse(rowObj as CsvTemplateRow);
     if (!result.success) {
       for (const issue of result.error.issues) {
-        errors.push({ lineNumber, field: issue.path[0] as string || 'row', message: issue.message, value: rowObj[issue.path[0] as string] });
+        errors.push({ lineNumber, field: issue.path[0] as string || 'row', message: issue.message, value: displayRawValue(issue.path[0] as string, rowObj[issue.path[0] as string]) });
       }
       return;
     }
@@ -89,7 +95,8 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
       return;
     }
 
-    const rawCategory = normalizeText(rowObj['Categoria']);
+    // Single source of truth: category already restored (formula prefix removed) by normalization.
+    const rawCategory = input.categoryId;
     if (!rawCategory) {
       errors.push({ lineNumber, field: 'Categoria', message: 'Categoria obrigatoria.', value: rawCategory });
       return;

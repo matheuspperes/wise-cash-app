@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { escapeCsvValue, neutralizeCsvFormula, normalizeCsvToTransactionInput } from "./csv-normalization";
+import { escapeCsvValue, neutralizeCsvFormula, normalizeCsvToTransactionInput, restoreCsvFormula } from "./csv-normalization";
 
 const baseRow = {
   Nome: "Mercado",
@@ -117,5 +117,29 @@ describe("CSV formula injection", () => {
     expect(input?.name).toBe("'abc");
     expect(input?.categoryId).toBe("'abc");
     expect(input?.notes).toBe("'abc");
+  });
+});
+
+describe("neutralizeCsvFormula round-trip ambiguity", () => {
+  it("prefixes values that start with an apostrophe followed by a trigger", () => {
+    expect(neutralizeCsvFormula("'=nota")).toBe("''=nota");
+    expect(neutralizeCsvFormula("''=x")).toBe("'''=x");
+    expect(neutralizeCsvFormula("'abc")).toBe("'abc");
+  });
+
+  it("round-trips exactly through export and import", () => {
+    for (const original of ["'=nota", "''=x", "=a", "'abc", "'", "plain text", "'-x", "'@y"]) {
+      const exported = neutralizeCsvFormula(original);
+      expect(restoreCsvFormula(exported)).toBe(original);
+      const input = normalizeCsvToTransactionInput({
+        ...baseRow,
+        Nome: exported,
+        Categoria: exported,
+        Observacoes: exported,
+      });
+      expect(input?.name).toBe(original);
+      expect(input?.categoryId).toBe(original);
+      expect(input?.notes).toBe(original);
+    }
   });
 });

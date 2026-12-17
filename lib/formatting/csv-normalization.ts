@@ -6,15 +6,19 @@ export function escapeCsvValue(value: string | number | null | undefined) {
 }
 
 const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+// Any run of quotes followed by a trigger would be ambiguous on restore, so it is prefixed too.
+const QUOTED_FORMULA_TRIGGER = /^'+[=+\-@\t\r]/;
 
 // Prefix a single quote so spreadsheets treat text cells starting with a formula trigger as text.
 export function neutralizeCsvFormula(value: string) {
-  return FORMULA_TRIGGER.test(value) ? `'${value}` : value;
+  return FORMULA_TRIGGER.test(value) || QUOTED_FORMULA_TRIGGER.test(value) ? `'${value}` : value;
 }
 
 // Inverse of neutralizeCsvFormula: strips one leading quote only when followed by a trigger char.
-function restoreCsvFormula(value: string) {
-  return value.startsWith("'") && FORMULA_TRIGGER.test(value.slice(1)) ? value.slice(1) : value;
+export function restoreCsvFormula(value: string) {
+  return value.startsWith("'") && (FORMULA_TRIGGER.test(value.slice(1)) || QUOTED_FORMULA_TRIGGER.test(value.slice(1)))
+    ? value.slice(1)
+    : value;
 }
 
 export function normalizeText(value: string | undefined) {
