@@ -140,8 +140,13 @@ function getProjectionHorizon(referenceDate: Date) {
 }
 
 // Intentional (confirmed by the owner): the first generated cycle is the month AFTER startDate's month.
-function getStartMonthRef(rule: RecurrenceRuleRecord) {
-  return shiftMonthRef(toLocalCivilMonthRef(rule.startDate), 1);
+// Returns null for legacy/unparseable startDate values so one bad rule cannot break the others.
+function getStartMonthRef(rule: RecurrenceRuleRecord): string | null {
+  const startDateMonthRef = toLocalCivilMonthRef(rule.startDate);
+  if (!/^\d{4}-\d{2}$/.test(startDateMonthRef)) {
+    return null;
+  }
+  return shiftMonthRef(startDateMonthRef, 1);
 }
 
 function getMonthsRemaining(rule: RecurrenceRuleRecord) {
@@ -155,6 +160,9 @@ function getMonthsRemaining(rule: RecurrenceRuleRecord) {
 
 function getNextScheduledDate(rule: RecurrenceRuleRecord, referenceDate = new Date()) {
   const startMonthRef = getStartMonthRef(rule);
+  if (startMonthRef === null) {
+    return "";
+  }
   const effectiveMonthRef = toEffectiveMonthRef(referenceDate);
   let candidateMonthRef = compareMonthRef(startMonthRef, effectiveMonthRef) > 0 ? startMonthRef : effectiveMonthRef;
 
@@ -298,7 +306,7 @@ export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScop
 async function reconcileRule(rule: RecurrenceRuleRecord, projectionHorizon: string) {
   const db = getDexieDb();
   const startMonthRef = getStartMonthRef(rule);
-  if (compareMonthRef(startMonthRef, projectionHorizon) > 0) {
+  if (startMonthRef === null || compareMonthRef(startMonthRef, projectionHorizon) > 0) {
     return;
   }
 

@@ -1,4 +1,4 @@
-import { toLocalCivilDate } from "@/lib/formatting/civil-date";
+import { isValidDate, toLocalCivilDate } from "@/lib/formatting/civil-date";
 
 export function formatCurrencyBRL(value: number): string {
   return new Intl.NumberFormat("pt-BR", {
@@ -9,11 +9,17 @@ export function formatCurrencyBRL(value: number): string {
 
 export function formatDateBR(date: string | Date): string {
   const parsed = typeof date === "string" ? toLocalCivilDate(date) : date;
+  if (!isValidDate(parsed)) {
+    return typeof date === "string" ? date.trim() : "";
+  }
   return new Intl.DateTimeFormat("pt-BR").format(parsed);
 }
 
 export function formatMonthLabel(date: string | Date): string {
   const parsed = typeof date === "string" ? toLocalCivilDate(date) : date;
+  if (!isValidDate(parsed)) {
+    return typeof date === "string" ? date.trim() : "";
+  }
   return new Intl.DateTimeFormat("pt-BR", {
     month: "short",
     year: "numeric",

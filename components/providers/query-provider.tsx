@@ -15,9 +15,11 @@ export function QueryProvider({ children }: Props) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            // Data is local; refreshes happen through explicit invalidation.
-            staleTime: Infinity,
-            refetchOnWindowFocus: false,
+            // Local data: explicit invalidation after mutations, plus a short staleTime so
+            // other-tab changes and month rollover are picked up.
+            retry: false,
+            staleTime: 30_000,
+            refetchOnWindowFocus: true,
           },
         },
       }),

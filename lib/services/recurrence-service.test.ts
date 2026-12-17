@@ -112,4 +112,28 @@ describe("recurrence due dates (Dexie via fake-indexeddb)", () => {
     const [item] = await listRecurrenceRules(scope, new Date(2026, 0, 10));
     expect(item.nextScheduledDate).toBe("2026-02-28");
   });
+
+  it("a rule with an unparseable startDate does not break reconcile or listing of other rules", async () => {
+    const template = { name: "X", type: "expense" as const, categoryId: "Outros", categoryName: "Outros", amount: 1 };
+    const good = await createRecurrenceRule(
+      { dayOfMonth: 10, recurrenceType: "unlimited", unlimitedMode: "automatic", template: { ...template, startDate: "2026-01-05" } },
+      scope,
+    );
+    const bad = await createRecurrenceRule(
+      { dayOfMonth: 10, recurrenceType: "unlimited", unlimitedMode: "automatic", template: { ...template, startDate: "2026-01-05" } },
+      scope,
+    );
+    await getDexieDb().recurrenceRules.update(bad.id, { startDate: "15/03/2026" });
+
+    await expect(reconcileRecurrence(scope, new Date(2026, 0, 10))).resolves.not.toThrow();
+
+    const txs = await getDexieDb().transactions.toArray();
+    expect(txs.filter((t) => t.recurrenceRuleId === good.id).length).toBeGreaterThan(0);
+    expect(txs.filter((t) => t.recurrenceRuleId === bad.id)).toHaveLength(0);
+
+    const items = await listRecurrenceRules(scope, new Date(2026, 0, 10));
+    expect(items).toHaveLength(2);
+    expect(items.find((i) => i.id === bad.id)?.nextScheduledDate).toBe("");
+    expect(items.find((i) => i.id === good.id)?.nextScheduledDate).toBe("2026-02-10");
+  });
 });

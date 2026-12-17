@@ -34,6 +34,12 @@ describe("formatDateBR", () => {
   it("formats Date objects in local time", () => {
     expect(formatDateBR(new Date(2026, 2, 5))).toBe("05/03/2026");
   });
+
+  it("returns the input for impossible dates and empty for blank without throwing", () => {
+    expect(formatDateBR("2026-13-45")).toBe("2026-13-45");
+    expect(formatDateBR("")).toBe("");
+    expect(formatDateBR(new Date(NaN))).toBe("");
+  });
 });
 
 describe("formatMonthLabel", () => {
@@ -45,6 +51,11 @@ describe("formatMonthLabel", () => {
 
   it("accepts Date objects", () => {
     expect(formatMonthLabel(new Date(2026, 8, 1))).toContain("2026");
+  });
+
+  it("does not throw on invalid input", () => {
+    expect(formatMonthLabel("2026-13-45")).toBe("2026-13-45");
+    expect(formatMonthLabel("")).toBe("");
   });
 });
 
