@@ -15,7 +15,7 @@
 ## Requisitos
 - **R1 (1.2):** toda leitura de dados de finanças passa por TanStack Query, com chaves centralizadas em `lib/ui/query-keys.ts`.
   - Toda mutação invalida as consultas com o prefixo `["wise-cash"]`.
-  - Usar `staleTime: Infinity`.
+  - Usar `staleTime` de 30 s, refetch ao focar a aba e `retry: false` (decidido no review).
   - A busca textual tem debounce de cerca de 200 ms.
   - `lib/ui/events.ts` deixa de existir.
 - **R2 (1.3):** `transactions-page-client.tsx` é dividido em hooks de dados e em um componente por visão (lista, recorrências e nova). A meta é que nenhum arquivo passe de cerca de 250 linhas.
