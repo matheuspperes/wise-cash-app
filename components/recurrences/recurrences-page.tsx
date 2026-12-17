@@ -31,7 +31,7 @@ type Props = {
   onCancelPending: (id: string) => Promise<void>;
   onConfirmPending: (id: string) => Promise<void>;
   onDeleteRecurrence: (id: string) => Promise<void>;
-  onDeleteRecurrenceCancel: () => void;
+  onDeleteRecurrenceCancel?: () => void;
   onSaveEditRecurrence: (id: string, payload: RecurrenceEditPayload) => Promise<boolean>;
 };
 
