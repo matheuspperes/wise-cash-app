@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseCsvTemplate, confirmCsvImport, CsvImportPreview } from "@/lib/services/csv-import-service";
+import { parseCsvTemplate, confirmCsvImport, CsvImportPreview, CsvImportSkip } from "@/lib/services/csv-import-service";
 import { TransactionInput } from "@/lib/validation/transaction-schema";
 import { ImportCard } from "@/components/data/import-card";
 import { ImportPreview } from "@/components/data/import-preview";
@@ -19,6 +19,7 @@ export default function DataImportPage() {
   const [isConfirming, setIsConfirming] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [skippedReasons, setSkippedReasons] = useState<CsvImportSkip[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
 
   const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -28,6 +29,7 @@ export default function DataImportPage() {
     setIsParsing(true);
     setError(null);
     setImportResult(null);
+    setSkippedReasons([]);
     setImportError(null);
     try {
       const text = await file.text();
@@ -48,7 +50,8 @@ export default function DataImportPage() {
     setImportError(null);
     try {
       const result = await confirmCsvImport(preview);
-      setImportResult(`Importacao concluida: ${result.created} criadas, ${result.skipped} ignoradas.`);
+      setImportResult(`Importacao concluida: ${result.created} criadas, ${result.skipped} ignoradas (${result.duplicateSkipped} duplicadas).`);
+      setSkippedReasons(result.skippedReasons);
       setPreview(null);
     } catch (err: unknown) {
       if (err instanceof StorageUnavailableError) {
@@ -123,12 +126,28 @@ export default function DataImportPage() {
         <div className="flex h-full flex-col gap-4">
           <ImportCard onFileChange={onFileChange} isParsing={isParsing} error={error} />
 
+          {!preview && importResult ? (
+            <section className="rounded-2xl border border-border bg-surface p-4 shadow-card" aria-live="polite">
+              <p className="text-sm font-medium">{importResult}</p>
+              {skippedReasons.length > 0 ? (
+                <ul className="mt-2 text-sm text-muted-foreground">
+                  {skippedReasons.slice(0, 12).map((item, idx) => (
+                    <li key={`${item.lineNumber ?? "x"}-${idx}`}>
+                      {item.lineNumber !== undefined ? `Linha ${item.lineNumber}: ` : ""}{item.reason}
+                    </li>
+                  ))}
+                  {skippedReasons.length > 12 ? <li>... e mais {skippedReasons.length - 12} ignoradas.</li> : null}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+
           {preview ? (
             <ImportPreview
               preview={preview}
               onConfirm={onConfirm}
               onApplyCategoryMapping={onApplyCategoryMapping}
-              importResult={importResult}
+              importResult={null}
               importError={importError}
               isConfirming={isConfirming}
             />
