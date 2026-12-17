@@ -37,8 +37,13 @@ export function toLocalCivilDate(value?: string | Date): Date {
   return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
 }
 
+// Invalid input never yields "NaN" parts: strings come back trimmed and unchanged (so downstream
+// validation rejects them), invalid Date objects come back as "".
 export function toLocalCivilDateString(value?: string | Date) {
   const d = toLocalCivilDate(value);
+  if (Number.isNaN(d.getTime())) {
+    return typeof value === "string" ? value.trim() : "";
+  }
   return buildCivilDateFromParts(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
@@ -49,6 +54,7 @@ export function toLocalCivilMonthRef(value?: string | Date) {
   }
 
   if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return "";
     return buildCivilMonthRefFromParts(value.getFullYear(), value.getMonth());
   }
 
@@ -88,4 +94,15 @@ export function normalizeCivilDateString(value: string | Date) {
   return toLocalCivilDateString(raw);
 }
 
-export default {};
+// Strict check: exact YYYY-MM-DD shape AND a real calendar date (rejects month 13, Feb 30, Feb 29 in
+// non-leap years). Does not trim: callers must trim first.
+export function isValidCivilDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(year, month - 1, day);
+  d.setFullYear(year); // years 0-99 would otherwise map to 1900+
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isValidCivilDate } from "@/lib/formatting/civil-date";
+
 const recurrenceSchema = z
   .object({
     enabled: z.boolean(),
@@ -38,7 +40,7 @@ export const transactionSchema = z.object({
   type: z.enum(["income", "expense"]),
   categoryId: z.string().min(1).max(120),
   amount: z.number().positive(),
-  transactionDate: z.string().min(10),
+  transactionDate: z.string().refine(isValidCivilDate, { message: "Data inválida: use YYYY-MM-DD" }),
   notes: z.string().max(500).optional(),
   recurrence: recurrenceSchema.optional(),
 });

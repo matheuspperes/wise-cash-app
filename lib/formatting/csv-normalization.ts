@@ -1,38 +1,55 @@
 import { TransactionInput } from "@/lib/validation/transaction-schema";
 
+export function escapeCsvValue(value: string | number | null | undefined) {
+  const str = value === null || value === undefined ? "" : String(value);
+  return `"${str.replace(/"/g, "\"\"")}"`;
+}
+
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
+// Prefix a single quote so spreadsheets treat text cells starting with a formula trigger as text.
+export function neutralizeCsvFormula(value: string) {
+  return FORMULA_TRIGGER.test(value) ? `'${value}` : value;
+}
+
+// Inverse of neutralizeCsvFormula: strips one leading quote only when followed by a trigger char.
+function restoreCsvFormula(value: string) {
+  return value.startsWith("'") && FORMULA_TRIGGER.test(value.slice(1)) ? value.slice(1) : value;
+}
+
 export function normalizeText(value: string | undefined) {
   return (value || '').trim();
 }
 
-export function mapTipo(value: string) {
+function mapTipo(value: string) {
   const v = normalizeText(value).toLowerCase();
   if (v === 'receita') return 'income';
   if (v === 'despesa') return 'expense';
   return null;
 }
 
-export function mapRecorrenciaAtiva(value: string) {
+function mapRecorrenciaAtiva(value: string) {
   const v = normalizeText(value).toLowerCase();
   if (v === 'sim') return true;
   if (v === 'nao' || v === 'não') return false;
   return null;
 }
 
-export function mapTipoRecorrencia(value: string) {
+function mapTipoRecorrencia(value: string) {
   const v = normalizeText(value).toLowerCase();
   if (v === 'limitada') return 'limited';
   if (v === 'ilimitada') return 'unlimited';
   return null;
 }
 
-export function mapModoRecorrencia(value: string) {
+function mapModoRecorrencia(value: string) {
   const v = normalizeText(value).toLowerCase();
   if (v === 'automatica' || v === 'automática') return 'automatic';
   if (v === 'manual') return 'manual';
   return null;
 }
 
-export function parseValorToNumber(value: string) {
+function parseValorToNumber(value: string) {
   const v = normalizeText(value);
   // Accept only dot decimal
   const num = Number(v);
@@ -62,12 +79,12 @@ export function normalizeCsvToTransactionInput(row: Record<string, string>): Tra
       }
     : { enabled: false };
 
-  const notes = normalizeText(row['Observacoes'] || '');
+  const notes = restoreCsvFormula(normalizeText(row['Observacoes']));
 
   const input: TransactionInput = {
-    name: normalizeText(row['Nome']),
+    name: restoreCsvFormula(normalizeText(row['Nome'])),
     type: tipo as 'income' | 'expense',
-    categoryId: normalizeText(row['Categoria'] || ''),
+    categoryId: restoreCsvFormula(normalizeText(row['Categoria'])),
     amount: amount,
     transactionDate: date,
     notes: notes ? notes : undefined,
