@@ -5,7 +5,6 @@ import {
   formatMonthLabel,
   formatMonthRefLabel,
   formatMonthYearLabel,
-  toMonthRef,
 } from "@/lib/formatting/ptbr";
 
 const nbsp = (value: string) => value.replace(/\u00a0/g, " ");
@@ -65,12 +64,7 @@ describe("formatMonthYearLabel", () => {
   });
 });
 
-describe("toMonthRef and formatMonthRefLabel", () => {
-  it("derives month ref from civil date strings and Dates", () => {
-    expect(toMonthRef("2026-01-31")).toBe("2026-01");
-    expect(toMonthRef(new Date(2025, 11, 31))).toBe("2025-12");
-  });
-
+describe("formatMonthRefLabel", () => {
   it("formatMonthRefLabel delegates to formatMonthYearLabel", () => {
     expect(formatMonthRefLabel("2026-02")).toBe("FEV/2026");
   });

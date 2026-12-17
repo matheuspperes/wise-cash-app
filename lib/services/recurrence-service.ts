@@ -9,7 +9,7 @@ import {
   TxType,
 } from "@/lib/repositories/local-finance-contracts";
 import { createTransaction, updateTransaction } from "@/lib/repositories/transaction-repository";
-import { buildCivilDateFromParts, buildCivilMonthRefFromParts, normalizeCivilDateString, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { buildCivilDateFromParts, isValidDate, normalizeCivilDateString, shiftMonthRef, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
 import { getDexieDb } from "@/lib/storage/dexie-db";
 import { assertLocalStorageAvailable } from "@/lib/storage/local-storage-health";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
@@ -75,20 +75,8 @@ export type RecurrenceRuleUpdateInput = {
 
 type PendingLike = Pick<RecurrencePendingItem, "id" | "dueDate" | "monthRef">;
 
-function shiftMonthRef(monthRef: string, delta: number) {
-  const [year, month] = monthRef.split("-").map((item) => Number(item));
-  const totalMonths = year * 12 + (month - 1) + delta;
-  const nextYear = Math.floor(totalMonths / 12);
-  const nextMonthIndex = ((totalMonths % 12) + 12) % 12;
-  return buildCivilMonthRefFromParts(nextYear, nextMonthIndex);
-}
-
 function compareMonthRef(left: string, right: string) {
   return left.localeCompare(right);
-}
-
-function isValidDate(value: Date) {
-  return Number.isFinite(value.getTime());
 }
 
 export function isSameLocalMonthYear(dateLike: string | Date, referenceDate = new Date()) {

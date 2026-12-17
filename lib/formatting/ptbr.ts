@@ -1,4 +1,4 @@
-import { toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { toLocalCivilDate } from "@/lib/formatting/civil-date";
 
 export function formatCurrencyBRL(value: number): string {
   return new Intl.NumberFormat("pt-BR", {
@@ -36,10 +36,6 @@ export function formatMonthYearLabel(value: string): string {
   }
 
   return `${PT_BR_MONTHS[month - 1]}/${year}`;
-}
-
-export function toMonthRef(date: string | Date): string {
-  return toLocalCivilMonthRef(date);
 }
 
 export function formatMonthRefLabel(monthRef: string): string {
