@@ -54,10 +54,6 @@ export function toLocalCivilDate(value?: string | Date): Date {
   return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
 }
 
-export function parseLocalDateLike(value: string | Date) {
-  return toLocalCivilDate(value);
-}
-
 // Invalid input never yields "NaN" parts: strings come back trimmed and unchanged (so downstream
 // validation rejects them), invalid Date objects come back as "".
 export function toLocalCivilDateString(value?: string | Date) {
@@ -66,15 +62,6 @@ export function toLocalCivilDateString(value?: string | Date) {
     return typeof value === "string" ? value.trim() : "";
   }
   return buildCivilDateFromParts(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-export function toCivilDate(value: string | Date) {
-  const date = parseLocalDateLike(value);
-  if (!isValidDate(date)) {
-    throw new Error("Data inválida para civil-date.");
-  }
-
-  return buildCivilDateFromParts(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 export function toLocalCivilMonthRef(value?: string | Date) {
@@ -112,7 +99,7 @@ export function toLocalCivilMonthRef(value?: string | Date) {
 }
 
 export function toMonthRef(value: string | Date) {
-  const date = parseLocalDateLike(value);
+  const date = toLocalCivilDate(value);
   if (!isValidDate(date)) {
     throw new Error("Data inválida para monthRef.");
   }
@@ -163,17 +150,15 @@ export function monthRefToDate(monthRef: string) {
   return date;
 }
 
+// Pure month arithmetic. Lenient on out-of-range months ("2026-13" + 1 -> "2027-02") so legacy
+// records saved before strict date validation keep reconciling; throws only on a non-YYYY-MM shape.
 export function shiftMonthRef(monthRef: string, delta: number) {
-  const date = monthRefToDate(monthRef);
-  date.setMonth(date.getMonth() + delta);
-  return toMonthRef(date);
+  const match = /^(\d{4})-(\d{2})$/.exec(monthRef);
+  if (!match) {
+    throw new Error("monthRef inválido.");
+  }
+
+  const totalMonths = Number(match[1]) * 12 + (Number(match[2]) - 1) + delta;
+  const monthIndex = ((totalMonths % 12) + 12) % 12;
+  return buildCivilMonthRefFromParts((totalMonths - monthIndex) / 12, monthIndex);
 }
-
-const civilDateFormatting = {
-  toLocalCivilDate,
-  toLocalCivilDateString,
-  toLocalCivilMonthRef,
-  normalizeCivilDateString,
-};
-
-export default civilDateFormatting;

@@ -5,7 +5,6 @@ import {
   formatMonthLabel,
   formatMonthRefLabel,
   formatMonthYearLabel,
-  toMonthRef,
 } from "@/lib/formatting/ptbr";
 
 const nbsp = (value: string) => value.replace(/\u00a0/g, " ");
@@ -35,6 +34,12 @@ describe("formatDateBR", () => {
   it("formats Date objects in local time", () => {
     expect(formatDateBR(new Date(2026, 2, 5))).toBe("05/03/2026");
   });
+
+  it("returns the input for impossible dates and empty for blank without throwing", () => {
+    expect(formatDateBR("2026-13-45")).toBe("2026-13-45");
+    expect(formatDateBR("")).toBe("");
+    expect(formatDateBR(new Date(NaN))).toBe("");
+  });
 });
 
 describe("formatMonthLabel", () => {
@@ -46,6 +51,11 @@ describe("formatMonthLabel", () => {
 
   it("accepts Date objects", () => {
     expect(formatMonthLabel(new Date(2026, 8, 1))).toContain("2026");
+  });
+
+  it("does not throw on invalid input", () => {
+    expect(formatMonthLabel("2026-13-45")).toBe("2026-13-45");
+    expect(formatMonthLabel("")).toBe("");
   });
 });
 
@@ -65,12 +75,7 @@ describe("formatMonthYearLabel", () => {
   });
 });
 
-describe("toMonthRef and formatMonthRefLabel", () => {
-  it("derives month ref from civil date strings and Dates", () => {
-    expect(toMonthRef("2026-01-31")).toBe("2026-01");
-    expect(toMonthRef(new Date(2025, 11, 31))).toBe("2025-12");
-  });
-
+describe("formatMonthRefLabel", () => {
   it("formatMonthRefLabel delegates to formatMonthYearLabel", () => {
     expect(formatMonthRefLabel("2026-02")).toBe("FEV/2026");
   });

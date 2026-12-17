@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 
 import TransactionsPageClient from "@/components/transactions/transactions-page-client";
+import { TransactionsLoading } from "@/components/transactions/transactions-loading";
 
 export default function TransactionsPage() {
   return (
-    <Suspense fallback={<main className="mx-auto flex max-w-[76.8rem] flex-col gap-5 p-5 text-sm text-muted">Carregando transações...</main>}>
+    <Suspense fallback={<TransactionsLoading />}>
       <TransactionsPageClient />
     </Suspense>
   );

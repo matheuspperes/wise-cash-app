@@ -4,7 +4,10 @@ import {
   buildCivilDateFromParts,
   buildCivilMonthRefFromParts,
   isValidCivilDate,
+  monthRefToDate,
   normalizeCivilDateString,
+  shiftMonthRef,
+  toMonthRef,
   toLocalCivilDate,
   toLocalCivilDateString,
   toLocalCivilMonthRef,
@@ -128,5 +131,51 @@ describe("isValidCivilDate", () => {
     expect(isValidCivilDate("")).toBe(false);
     expect(isValidCivilDate(" 2026-01-01 ")).toBe(false);
     expect(isValidCivilDate("2026-1-1")).toBe(false);
+  });
+});
+
+describe("shiftMonthRef", () => {
+  it("shifts forward and back across year boundaries", () => {
+    expect(shiftMonthRef("2026-11", 3)).toBe("2027-02");
+    expect(shiftMonthRef("2026-02", -3)).toBe("2025-11");
+  });
+
+  it("handles delta 0, -12 and +13", () => {
+    expect(shiftMonthRef("2026-05", 0)).toBe("2026-05");
+    expect(shiftMonthRef("2026-05", -12)).toBe("2025-05");
+    expect(shiftMonthRef("2026-05", 13)).toBe("2027-06");
+  });
+
+  it("throws on invalid monthRef", () => {
+    expect(() => shiftMonthRef("abc", 1)).toThrow();
+  });
+
+  it("normalizes out-of-range legacy months instead of throwing", () => {
+    expect(shiftMonthRef("2026-13", 1)).toBe("2027-02");
+    expect(shiftMonthRef("2026-00", 0)).toBe("2025-12");
+  });
+});
+
+describe("monthRefToDate", () => {
+  it("returns the first day of the month in local time", () => {
+    const date = monthRefToDate("2026-03");
+    expect([date.getFullYear(), date.getMonth(), date.getDate()]).toEqual([2026, 2, 1]);
+  });
+
+  it("throws on invalid input", () => {
+    expect(() => monthRefToDate("2026-13")).toThrow();
+    expect(() => monthRefToDate("abc")).toThrow();
+  });
+});
+
+describe("toMonthRef", () => {
+  it("derives the month ref from civil date strings and Dates", () => {
+    expect(toMonthRef("2026-01-31")).toBe("2026-01");
+    expect(toMonthRef(new Date(2025, 11, 31))).toBe("2025-12");
+  });
+
+  it("throws on invalid input", () => {
+    expect(() => toMonthRef("abc")).toThrow();
+    expect(() => toMonthRef(new Date(NaN))).toThrow();
   });
 });

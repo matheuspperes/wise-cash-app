@@ -15,7 +15,3 @@ export function parseTransactionsView(value: string | null | undefined): Transac
 
   return "history";
 }
-
-export function shouldResetTemporaryLaunches(previousView: TransactionsView | null, nextView: TransactionsView): boolean {
-  return previousView === "new" && nextView !== "new";
-}

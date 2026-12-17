@@ -1,17 +1,6 @@
 import { MonthlyPoint } from "@/lib/repositories/monthly-summary-repository";
-import { toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { shiftMonthRef, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
 import { DashboardViewMode } from "@/lib/ui/dashboard-view-mode";
-
-function monthRefToDate(monthRef: string) {
-  const [year, month] = monthRef.split("-").map((item) => Number(item));
-  return new Date(year, month - 1, 1);
-}
-
-function shiftMonthRef(monthRef: string, delta: number) {
-  const date = monthRefToDate(monthRef);
-  date.setMonth(date.getMonth() + delta);
-  return toLocalCivilMonthRef(date);
-}
 
 export function selectSeriesWindowByMode(series: MonthlyPoint[], months: number, mode: DashboardViewMode, referenceDate = new Date()) {
   const safeMonths = Math.max(1, Math.floor(months));

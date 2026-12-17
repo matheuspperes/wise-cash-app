@@ -1,4 +1,5 @@
-import { formatMonthRefLabel, toMonthRef } from "@/lib/formatting/ptbr";
+import { toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { formatMonthRefLabel } from "@/lib/formatting/ptbr";
 import { MonthlyExpenseHistoryGroup, MonthlyExpenseHistoryRow, MonthlyTransactionHistoryGroup, MonthlyTransactionHistoryRow } from "@/lib/ui/dashboard-history-types";
 
 export function sortExpenseRowsByDateDesc(rows: MonthlyTransactionHistoryRow[]): MonthlyTransactionHistoryRow[] {
@@ -10,7 +11,7 @@ export function groupMonthlyTransactionHistory(rows: MonthlyTransactionHistoryRo
   const bucket = new Map<string, MonthlyTransactionHistoryRow[]>();
 
   for (const row of sortedRows) {
-    const monthRef = toMonthRef(row.date);
+    const monthRef = toLocalCivilMonthRef(row.date);
     const rowsInMonth = bucket.get(monthRef) ?? [];
     rowsInMonth.push(row);
     bucket.set(monthRef, rowsInMonth);

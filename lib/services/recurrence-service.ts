@@ -9,7 +9,7 @@ import {
   TxType,
 } from "@/lib/repositories/local-finance-contracts";
 import { createTransaction, updateTransaction } from "@/lib/repositories/transaction-repository";
-import { buildCivilDateFromParts, buildCivilMonthRefFromParts, normalizeCivilDateString, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
+import { buildCivilDateFromParts, isValidDate, normalizeCivilDateString, shiftMonthRef, toLocalCivilDate, toLocalCivilMonthRef } from "@/lib/formatting/civil-date";
 import { getDexieDb } from "@/lib/storage/dexie-db";
 import { assertLocalStorageAvailable } from "@/lib/storage/local-storage-health";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
@@ -75,20 +75,8 @@ export type RecurrenceRuleUpdateInput = {
 
 type PendingLike = Pick<RecurrencePendingItem, "id" | "dueDate" | "monthRef">;
 
-function shiftMonthRef(monthRef: string, delta: number) {
-  const [year, month] = monthRef.split("-").map((item) => Number(item));
-  const totalMonths = year * 12 + (month - 1) + delta;
-  const nextYear = Math.floor(totalMonths / 12);
-  const nextMonthIndex = ((totalMonths % 12) + 12) % 12;
-  return buildCivilMonthRefFromParts(nextYear, nextMonthIndex);
-}
-
 function compareMonthRef(left: string, right: string) {
   return left.localeCompare(right);
-}
-
-function isValidDate(value: Date) {
-  return Number.isFinite(value.getTime());
 }
 
 export function isSameLocalMonthYear(dateLike: string | Date, referenceDate = new Date()) {
@@ -152,8 +140,13 @@ function getProjectionHorizon(referenceDate: Date) {
 }
 
 // Intentional (confirmed by the owner): the first generated cycle is the month AFTER startDate's month.
-function getStartMonthRef(rule: RecurrenceRuleRecord) {
-  return shiftMonthRef(toLocalCivilMonthRef(rule.startDate), 1);
+// Returns null for legacy/unparseable startDate values so one bad rule cannot break the others.
+function getStartMonthRef(rule: RecurrenceRuleRecord): string | null {
+  const startDateMonthRef = toLocalCivilMonthRef(rule.startDate);
+  if (!/^\d{4}-\d{2}$/.test(startDateMonthRef)) {
+    return null;
+  }
+  return shiftMonthRef(startDateMonthRef, 1);
 }
 
 function getMonthsRemaining(rule: RecurrenceRuleRecord) {
@@ -167,6 +160,9 @@ function getMonthsRemaining(rule: RecurrenceRuleRecord) {
 
 function getNextScheduledDate(rule: RecurrenceRuleRecord, referenceDate = new Date()) {
   const startMonthRef = getStartMonthRef(rule);
+  if (startMonthRef === null) {
+    return "";
+  }
   const effectiveMonthRef = toEffectiveMonthRef(referenceDate);
   let candidateMonthRef = compareMonthRef(startMonthRef, effectiveMonthRef) > 0 ? startMonthRef : effectiveMonthRef;
 
@@ -310,7 +306,7 @@ export async function createRecurrenceRule(input: RecurrenceRuleInput, ownerScop
 async function reconcileRule(rule: RecurrenceRuleRecord, projectionHorizon: string) {
   const db = getDexieDb();
   const startMonthRef = getStartMonthRef(rule);
-  if (compareMonthRef(startMonthRef, projectionHorizon) > 0) {
+  if (startMonthRef === null || compareMonthRef(startMonthRef, projectionHorizon) > 0) {
     return;
   }
 
