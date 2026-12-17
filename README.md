@@ -39,6 +39,7 @@ Não há backend nem variáveis de ambiente: o app persiste os dados localmente 
 | `npm run check` | Lint + tipos + testes |
 | `npm test` | Testes (`vitest run`) |
 | `npm run test:watch` | Testes em modo watch |
+| `npm run test:coverage` | Testes com relat�rio de cobertura (v8) |
 | `npx vitest run lib/formatting/civil-date.test.ts` | Um único arquivo de teste |
 | `npx vitest run -t "nome"` | Testes filtrados por nome |
 

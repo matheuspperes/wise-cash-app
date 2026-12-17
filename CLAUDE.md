@@ -17,6 +17,7 @@ npm run typecheck   # tsc --noEmit (strict)
 npm run check       # lint + typecheck + tests
 npm test            # vitest run (all lib/**/*.test.ts)
 npm run test:watch  # vitest watch mode
+npm run test:coverage  # vitest run --coverage (v8, lib/**)
 npx vitest run lib/formatting/civil-date.test.ts   # single test file
 npx vitest run -t "maps limited recurrence"        # single test by name
 ```
