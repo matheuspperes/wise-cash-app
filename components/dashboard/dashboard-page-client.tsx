@@ -1,6 +1,6 @@
 "use client";
 
-import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
+import { queryKeys, useInvalidateFinanceData } from "@/lib/ui/query-keys";
 import { DashboardEmpty, DashboardError } from "@/components/dashboard/dashboard-feedback";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DashboardLoading } from "@/components/dashboard/dashboard-loading";
@@ -36,6 +36,7 @@ type Summary = {
 };
 
 export function DashboardPageClient() {
+  const invalidateFinanceData = useInvalidateFinanceData();
   const [months, setMonths] = useState(3);
   const [viewMode, setViewMode] = useState<DashboardViewMode>(DASHBOARD_VIEW_MODE_DEFAULT);
   const [isResetting, setIsResetting] = useState(false);
@@ -43,7 +44,7 @@ export function DashboardPageClient() {
   const [resetError, setResetError] = useState<string | null>(null);
 
   const query = useQuery<Summary>({
-    queryKey: ["dashboard-summary", months, viewMode],
+    queryKey: queryKeys.dashboardSummary(months, viewMode),
     queryFn: async () => {
       try {
         return await getLocalDashboardSummary(months, viewMode);
@@ -94,17 +95,6 @@ export function DashboardPageClient() {
   }, []);
 
   useEffect(() => {
-    const onTransactionsMutated = () => {
-      void query.refetch();
-    };
-
-    window.addEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
-    return () => {
-      window.removeEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
-    };
-  }, [query]);
-
-  useEffect(() => {
     if (!resetMessage) {
       return;
     }
@@ -130,9 +120,8 @@ export function DashboardPageClient() {
 
     try {
       await resetLocalFunctionalData();
-      await query.refetch();
+      await invalidateFinanceData();
       setResetMessage(`Dados locais removidos com sucesso.`);
-      window.dispatchEvent(new Event("wisecash:local-reset"));
     } catch (error) {
       if (error instanceof StorageUnavailableError) {
         setResetError("Armazenamento local indisponível. Verifique as permissões do navegador.");

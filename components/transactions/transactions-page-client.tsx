@@ -1,6 +1,5 @@
 "use client";
 
-import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { TransactionFilters } from "@/components/transactions/transaction-filters";
 import { TransactionHistoryEditDrawer } from "@/components/transactions/transaction-history-edit-drawer";
 import { SavedTransactionPayload, TransactionForm } from "@/components/transactions/transaction-form";
@@ -32,6 +31,9 @@ import {
 } from "@/lib/ui/dashboard-history-types";
 import { hasActiveFilterCriteria, hasFilterStateChanged, TransactionsFilterState } from "@/lib/ui/transactions-filter-activation";
 import { parseTransactionsView, shouldResetTemporaryLaunches, TransactionsView } from "@/lib/ui/transactions-view";
+import { queryKeys, useInvalidateFinanceData } from "@/lib/ui/query-keys";
+import { useDebouncedValue } from "@/lib/ui/use-debounced-value";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,6 +46,13 @@ type Tx = {
   amount: number;
   transactionDate: string;
 };
+
+const SEARCH_DEBOUNCE_MS = 200;
+const MONTHLY_HISTORY_MONTHS = 12;
+const EMPTY_ITEMS: Tx[] = [];
+const EMPTY_GROUPS: MonthlyExpenseHistoryGroup[] = [];
+const EMPTY_RECURRENCES: RecurrenceListRow[] = [];
+const EMPTY_PENDING: RecurrencePendingConfirmationRow[] = [];
 
 type DeleteTelemetryScope = "history" | "recurrences";
 type DeleteTelemetryAction = "confirm" | "cancel";
@@ -73,25 +82,21 @@ export default function TransactionsPageClient() {
   const showNew = view === "new";
   const showRecurrences = view === "recurrences";
 
-  const [items, setItems] = useState<Tx[]>([]);
+  const invalidateFinanceData = useInvalidateFinanceData();
+
   const [hasUserEditedFilter, setHasUserEditedFilter] = useState(false);
   const [temporaryLaunches, setTemporaryLaunches] = useState<SavedTransactionPayload[]>([]);
-  const [monthlyExpenseGroups, setMonthlyExpenseGroups] = useState<MonthlyExpenseHistoryGroup[]>([]);
-  const [isLoadingMonthlyHistory, setIsLoadingMonthlyHistory] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
   const [rowActionError, setRowActionError] = useState<string | null>(null);
   const [editingRow, setEditingRow] = useState<MonthlyTransactionHistoryRow | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editSuccessMessage, setEditSuccessMessage] = useState<string | null>(null);
   const [editErrorMessage, setEditErrorMessage] = useState<string | null>(null);
-  const [recurrenceItems, setRecurrenceItems] = useState<RecurrenceListRow[]>([]);
-  const [recurrencePendingItems, setRecurrencePendingItems] = useState<RecurrencePendingConfirmationRow[]>([]);
-  const [isLoadingRecurrences, setIsLoadingRecurrences] = useState(false);
   const [isSubmittingRecurrence, setIsSubmittingRecurrence] = useState(false);
   const [isSavingRecurrenceEdit, setIsSavingRecurrenceEdit] = useState(false);
-  const [recurrenceError, setRecurrenceError] = useState<string | null>(null);
+  const [recurrenceActionError, setRecurrenceActionError] = useState<string | null>(null);
   const [recurrenceEditError, setRecurrenceEditError] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, SEARCH_DEBOUNCE_MS);
   const [filters, setFilters] = useState<TransactionsFilterState>({});
 
   const historyViewHref = "/transactions?view=history";
@@ -106,84 +111,101 @@ export default function TransactionsPageClient() {
     window.dispatchEvent(new CustomEvent("wisecash:delete-action", { detail: { scope, action } }));
   }, []);
 
-  const load = useCallback(async () => {
-    try {
-      const response = await listLocalTransactions({
-        q: q || undefined,
-        type: filters.type,
-        categoryId: filters.categoryId,
-        from: filters.from,
-        to: filters.to,
-      });
-      setItems(response.items ?? []);
-      setHistoryError(null);
-    } catch (error) {
-      if (error instanceof StorageUnavailableError) {
-        setHistoryError("Armazenamento local indisponível. Não foi possível carregar as transações.");
-        setItems([]);
-        return;
+  const transactionsQuery = useQuery({
+    queryKey: queryKeys.transactions({
+      q: debouncedQ || undefined,
+      type: filters.type,
+      categoryId: filters.categoryId,
+      from: filters.from,
+      to: filters.to,
+    }),
+    queryFn: async (): Promise<Tx[]> => {
+      try {
+        const response = await listLocalTransactions({
+          q: debouncedQ || undefined,
+          type: filters.type,
+          categoryId: filters.categoryId,
+          from: filters.from,
+          to: filters.to,
+        });
+        return response.items ?? [];
+      } catch (error) {
+        throw new Error(
+          error instanceof StorageUnavailableError
+            ? "Armazenamento local indisponível. Não foi possível carregar as transações."
+            : "Não foi possível carregar as transações.",
+        );
       }
+    },
+  });
 
-      setHistoryError("Não foi possível carregar as transações.");
-      setItems([]);
-    }
-  }, [q, filters]);
-
-  const loadMonthlyHistory = useCallback(async () => {
-    setIsLoadingMonthlyHistory(true);
-    try {
-      const json = await getLocalDashboardSummary(12);
-      setMonthlyExpenseGroups(json.fullTransactionsHistoryGroups ?? json.fullExpenseHistoryGroups ?? []);
-      setHistoryError(null);
-    } catch (error) {
-      if (error instanceof StorageUnavailableError) {
-        setHistoryError("Armazenamento local indisponível. Não foi possível carregar o histórico mensal.");
-      } else {
-        setHistoryError("Não foi possível carregar o histórico mensal.");
+  const monthlyHistoryQuery = useQuery({
+    queryKey: queryKeys.monthlyHistory(MONTHLY_HISTORY_MONTHS),
+    queryFn: async (): Promise<MonthlyExpenseHistoryGroup[]> => {
+      try {
+        const json = await getLocalDashboardSummary(MONTHLY_HISTORY_MONTHS);
+        return json.fullTransactionsHistoryGroups ?? json.fullExpenseHistoryGroups ?? [];
+      } catch (error) {
+        throw new Error(
+          error instanceof StorageUnavailableError
+            ? "Armazenamento local indisponível. Não foi possível carregar o histórico mensal."
+            : "Não foi possível carregar o histórico mensal.",
+        );
       }
-      setMonthlyExpenseGroups([]);
-    } finally {
-      setIsLoadingMonthlyHistory(false);
-    }
-  }, []);
+    },
+  });
 
-  const loadRecurrences = useCallback(async () => {
-    setIsLoadingRecurrences(true);
-    try {
-      const [recurrencesResponse, pendingResponse] = await Promise.all([
-        listLocalRecurrences(),
-        listLocalRecurrencePendingConfirmations(),
-      ]);
+  const recurrencesQuery = useQuery({
+    queryKey: queryKeys.recurrences(),
+    queryFn: async (): Promise<{ recurrences: RecurrenceListRow[]; pending: RecurrencePendingConfirmationRow[] }> => {
+      try {
+        const [recurrencesResponse, pendingResponse] = await Promise.all([
+          listLocalRecurrences(),
+          listLocalRecurrencePendingConfirmations(),
+        ]);
 
-      setRecurrenceItems((recurrencesResponse.items ?? []).map((item) => ({
-        id: item.id,
-        name: item.name,
-        categoryName: item.categoryName,
-        type: item.type,
-        amount: item.amount,
-        dayOfMonth: item.dayOfMonth,
-        nextScheduledDate: item.nextScheduledDate,
-        recurrenceType: item.recurrenceType,
-        isActive: item.isActive,
-        maxCycles: item.maxCycles,
-        generatedCycles: item.generatedCycles,
-        monthsRemaining: item.monthsRemaining,
-        statusLabel: getRecurrenceStatusLabel(item),
-      })));
-      setRecurrencePendingItems(pendingResponse.items ?? []);
-      setRecurrenceError(null);
-    } catch (error) {
-      if (error instanceof StorageUnavailableError) {
-        setRecurrenceError("Armazenamento local indisponível. Não foi possível carregar as recorrências.");
-      } else {
-        setRecurrenceError("Não foi possível carregar as recorrências.");
+        return {
+          recurrences: (recurrencesResponse.items ?? []).map((item) => ({
+            id: item.id,
+            name: item.name,
+            categoryName: item.categoryName,
+            type: item.type,
+            amount: item.amount,
+            dayOfMonth: item.dayOfMonth,
+            nextScheduledDate: item.nextScheduledDate,
+            recurrenceType: item.recurrenceType,
+            isActive: item.isActive,
+            maxCycles: item.maxCycles,
+            generatedCycles: item.generatedCycles,
+            monthsRemaining: item.monthsRemaining,
+            statusLabel: getRecurrenceStatusLabel(item),
+          })),
+          pending: pendingResponse.items ?? [],
+        };
+      } catch (error) {
+        throw new Error(
+          error instanceof StorageUnavailableError
+            ? "Armazenamento local indisponível. Não foi possível carregar as recorrências."
+            : "Não foi possível carregar as recorrências.",
+        );
       }
-      setRecurrenceItems([]);
-      setRecurrencePendingItems([]);
-    } finally {
-      setIsLoadingRecurrences(false);
-    }
-  }, []);
+    },
+  });
+
+  const items = useMemo(
+    () => (transactionsQuery.isError ? EMPTY_ITEMS : transactionsQuery.data ?? EMPTY_ITEMS),
+    [transactionsQuery.isError, transactionsQuery.data],
+  );
+  const monthlyExpenseGroups = useMemo(
+    () => (monthlyHistoryQuery.isError ? EMPTY_GROUPS : monthlyHistoryQuery.data ?? EMPTY_GROUPS),
+    [monthlyHistoryQuery.isError, monthlyHistoryQuery.data],
+  );
+  const isLoadingMonthlyHistory = monthlyHistoryQuery.isFetching;
+  const historyError = monthlyHistoryQuery.error?.message ?? transactionsQuery.error?.message ?? null;
+  const recurrenceItems = recurrencesQuery.isError ? EMPTY_RECURRENCES : recurrencesQuery.data?.recurrences ?? EMPTY_RECURRENCES;
+  const recurrencePendingItems = recurrencesQuery.isError ? EMPTY_PENDING : recurrencesQuery.data?.pending ?? EMPTY_PENDING;
+  const isLoadingRecurrences = recurrencesQuery.isFetching;
+  const recurrenceError = recurrenceActionError ?? recurrencesQuery.error?.message ?? null;
 
   useEffect(() => {
     const previousView = previousViewRef.current;
@@ -192,45 +214,6 @@ export default function TransactionsPageClient() {
     }
     previousViewRef.current = view;
   }, [view]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    loadMonthlyHistory();
-  }, [loadMonthlyHistory]);
-
-  useEffect(() => {
-    loadRecurrences();
-  }, [loadRecurrences]);
-
-  useEffect(() => {
-    const onLocalReset = () => {
-      setTemporaryLaunches([]);
-      setEditingRow(null);
-      setEditSuccessMessage(null);
-      setEditErrorMessage(null);
-      setRecurrenceEditError(null);
-      void Promise.all([load(), loadMonthlyHistory(), loadRecurrences()]);
-    };
-
-    window.addEventListener("wisecash:local-reset", onLocalReset);
-    return () => {
-      window.removeEventListener("wisecash:local-reset", onLocalReset);
-    };
-  }, [load, loadMonthlyHistory, loadRecurrences]);
-
-  useEffect(() => {
-    const onTransactionsMutated = () => {
-      void loadRecurrences();
-    };
-
-    window.addEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
-    return () => {
-      window.removeEventListener(TRANSACTIONS_MUTATED_EVENT, onTransactionsMutated);
-    };
-  }, [loadRecurrences]);
 
   const hasActiveFilters = useMemo(() => hasActiveFilterCriteria(filters, q), [filters, q]);
   const shouldShowFilteredResults = hasUserEditedFilter && hasActiveFilters;
@@ -252,10 +235,9 @@ export default function TransactionsPageClient() {
   const handleSaved = useCallback(
     async (transaction: SavedTransactionPayload) => {
       setTemporaryLaunches((current) => [transaction, ...current]);
-      await Promise.all([load(), loadMonthlyHistory()]);
-      window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
+      await invalidateFinanceData();
     },
-    [load, loadMonthlyHistory],
+    [invalidateFinanceData],
   );
 
   const handleDelete = useCallback(
@@ -266,9 +248,8 @@ export default function TransactionsPageClient() {
         if (editingRow?.id === row.id) {
           setEditingRow(null);
         }
-        await Promise.all([load(), loadMonthlyHistory()]);
+        await invalidateFinanceData();
         setRowActionError(null);
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
           setRowActionError("Armazenamento local indisponível. Não foi possível excluir a transação.");
@@ -278,7 +259,7 @@ export default function TransactionsPageClient() {
         setRowActionError("Não foi possível excluir a transação.");
       }
     },
-    [editingRow?.id, emitDeleteTelemetry, load, loadMonthlyHistory],
+    [editingRow?.id, emitDeleteTelemetry, invalidateFinanceData],
   );
 
   const handleDeleteHistoryCancel = useCallback(() => {
@@ -311,9 +292,8 @@ export default function TransactionsPageClient() {
           notes: payload.notes,
         });
 
-        await Promise.all([load(), loadMonthlyHistory()]);
+        await invalidateFinanceData();
         setEditSuccessMessage("Transação atualizada com sucesso.");
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
           setEditErrorMessage("Armazenamento local indisponível. Não foi possível salvar a edição.");
@@ -324,7 +304,7 @@ export default function TransactionsPageClient() {
         setIsSavingEdit(false);
       }
     },
-    [editingRow, load, loadMonthlyHistory],
+    [editingRow, invalidateFinanceData],
   );
 
   const handleConfirmPendingRecurrence = useCallback(
@@ -332,20 +312,19 @@ export default function TransactionsPageClient() {
       setIsSubmittingRecurrence(true);
       try {
         await confirmLocalRecurrencePending(id);
-        await loadMonthlyHistory();
-        setRecurrenceError(null);
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
+        await invalidateFinanceData();
+        setRecurrenceActionError(null);
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
-          setRecurrenceError("Armazenamento local indisponível. Não foi possível confirmar a pendência.");
+          setRecurrenceActionError("Armazenamento local indisponível. Não foi possível confirmar a pendência.");
         } else {
-          setRecurrenceError("Não foi possível confirmar a pendência.");
+          setRecurrenceActionError("Não foi possível confirmar a pendência.");
         }
       } finally {
         setIsSubmittingRecurrence(false);
       }
     },
-    [loadMonthlyHistory],
+    [invalidateFinanceData],
   );
 
   const handleCancelPendingRecurrence = useCallback(
@@ -353,20 +332,19 @@ export default function TransactionsPageClient() {
       setIsSubmittingRecurrence(true);
       try {
         await cancelLocalRecurrencePending(id);
-        await loadMonthlyHistory();
-        setRecurrenceError(null);
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
+        await invalidateFinanceData();
+        setRecurrenceActionError(null);
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
-          setRecurrenceError("Armazenamento local indisponível. Não foi possível cancelar a pendência.");
+          setRecurrenceActionError("Armazenamento local indisponível. Não foi possível cancelar a pendência.");
         } else {
-          setRecurrenceError("Não foi possível cancelar a pendência.");
+          setRecurrenceActionError("Não foi possível cancelar a pendência.");
         }
       } finally {
         setIsSubmittingRecurrence(false);
       }
     },
-    [loadMonthlyHistory],
+    [invalidateFinanceData],
   );
 
   const handleDeleteRecurrence = useCallback(
@@ -375,20 +353,19 @@ export default function TransactionsPageClient() {
       setIsSubmittingRecurrence(true);
       try {
         await deactivateLocalRecurrence(id);
-        await loadMonthlyHistory();
-        setRecurrenceError(null);
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
+        await invalidateFinanceData();
+        setRecurrenceActionError(null);
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
-          setRecurrenceError("Armazenamento local indisponível. Não foi possível desativar a recorrência.");
+          setRecurrenceActionError("Armazenamento local indisponível. Não foi possível desativar a recorrência.");
         } else {
-          setRecurrenceError("Não foi possível desativar a recorrência.");
+          setRecurrenceActionError("Não foi possível desativar a recorrência.");
         }
       } finally {
         setIsSubmittingRecurrence(false);
       }
     },
-    [emitDeleteTelemetry, loadMonthlyHistory],
+    [emitDeleteTelemetry, invalidateFinanceData],
   );
 
   const handleDeleteRecurrenceCancel = useCallback(() => {
@@ -416,8 +393,7 @@ export default function TransactionsPageClient() {
             amount: payload.amount,
           },
         });
-        await loadMonthlyHistory();
-        window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
+        await invalidateFinanceData();
         return true;
       } catch (error) {
         if (error instanceof StorageUnavailableError) {
@@ -430,7 +406,7 @@ export default function TransactionsPageClient() {
         setIsSavingRecurrenceEdit(false);
       }
     },
-    [loadMonthlyHistory],
+    [invalidateFinanceData],
   );
 
   const renderTransactionRows = useCallback(

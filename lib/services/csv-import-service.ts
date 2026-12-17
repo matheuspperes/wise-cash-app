@@ -1,6 +1,5 @@
 "use client";
 
-import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { parseCsvText } from "@/lib/services/csv-parser";
 import { CSV_TEMPLATE_HEADERS, csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
 import { normalizeCsvToTransactionInput, restoreCsvFormula } from "@/lib/formatting/csv-normalization";
@@ -178,13 +177,6 @@ export async function confirmCsvImport(preview: CsvImportPreview) {
 
   const result = await bulkCreateFromCsv(toCreate);
   skippedReasons.push(...result.skippedReasons);
-
-  // notify app of mutation
-  try {
-    window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
-  } catch {
-    // ignore in non-browser contexts
-  }
 
   return { created: result.created, skipped: skippedReasons.length, duplicateSkipped, skippedReasons };
 }

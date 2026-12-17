@@ -11,8 +11,10 @@ import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { buildEmptyCsvTemplate, downloadCsvFile, exportCsvTemplate } from "@/lib/services/csv-export-service";
 import { normalizeTextForSearch } from "@/lib/repositories/text-normalization";
 import { StorageUnavailableError } from "@/lib/storage/local-storage-health";
+import { useInvalidateFinanceData } from "@/lib/ui/query-keys";
 
 export default function DataImportPage() {
+  const invalidateFinanceData = useInvalidateFinanceData();
   const [preview, setPreview] = useState<CsvImportPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isParsing, setIsParsing] = useState(false);
@@ -50,6 +52,7 @@ export default function DataImportPage() {
     setImportError(null);
     try {
       const result = await confirmCsvImport(preview);
+      await invalidateFinanceData();
       setImportResult(`Importacao concluida: ${result.created} criadas, ${result.skipped} ignoradas (${result.duplicateSkipped} duplicadas).`);
       setSkippedReasons(result.skippedReasons);
       setPreview(null);

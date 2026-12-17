@@ -15,7 +15,8 @@ export function QueryProvider({ children }: Props) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 30_000,
+            // Data is local; refreshes happen through explicit invalidation.
+            staleTime: Infinity,
             refetchOnWindowFocus: false,
           },
         },
