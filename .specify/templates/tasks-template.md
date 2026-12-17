@@ -8,7 +8,7 @@ description: "Task list template for feature implementation"
 **Input**: Design documents from `/specs/[###-feature-name]/`
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
-**Validation**: Automated test tasks are PROHIBITED by constitution. Include manual validation tasks for each user story.
+**Validation**: Vitest unit test tasks are REQUIRED by constitution for new/changed `lib/` logic (colocated `*.test.ts`). Include manual validation tasks for UI scenarios of each user story.
 
 **Organization**: Tasks are grouped by user story to enable independent implementation and validation of each story.
 
@@ -20,7 +20,7 @@ description: "Task list template for feature implementation"
 
 ## Path Conventions
 
-- **Single project**: `src/`, `tests/` at repository root
+- **Single project**: `src/` at repository root; tests colocated as `*.test.ts` next to the code
 - **Web app**: `backend/src/`, `frontend/src/`
 - **Mobile**: `api/src/`, `ios/src/` or `android/src/`
 - Paths shown below assume single project - adjust based on plan.md structure
@@ -79,8 +79,9 @@ Examples of foundational tasks (adjust based on your project):
 
 **Independent Validation**: [How to verify this story works on its own]
 
-### Manual Validation for User Story 1 (REQUIRED) ✅
+### Tests and Validation for User Story 1 (REQUIRED) ✅
 
+- [ ] T010a [P] [US1] Write Vitest unit tests for new/changed lib/ logic in lib/[area]/[module].test.ts
 - [ ] T010 [P] [US1] Document manual validation checklist in manual-validation/us1-checklist.md
 - [ ] T011 [US1] Execute manual validation scenarios and log results in manual-validation/us1-results.md
 
@@ -103,8 +104,9 @@ Examples of foundational tasks (adjust based on your project):
 
 **Independent Validation**: [How to verify this story works on its own]
 
-### Manual Validation for User Story 2 (REQUIRED) ✅
+### Tests and Validation for User Story 2 (REQUIRED) ✅
 
+- [ ] T018a [P] [US2] Write Vitest unit tests for new/changed lib/ logic in lib/[area]/[module].test.ts
 - [ ] T018 [P] [US2] Document manual validation checklist in manual-validation/us2-checklist.md
 - [ ] T019 [US2] Execute manual validation scenarios and log results in manual-validation/us2-results.md
 
@@ -125,8 +127,9 @@ Examples of foundational tasks (adjust based on your project):
 
 **Independent Validation**: [How to verify this story works on its own]
 
-### Manual Validation for User Story 3 (REQUIRED) ✅
+### Tests and Validation for User Story 3 (REQUIRED) ✅
 
+- [ ] T024a [P] [US3] Write Vitest unit tests for new/changed lib/ logic in lib/[area]/[module].test.ts
 - [ ] T024 [P] [US3] Document manual validation checklist in manual-validation/us3-checklist.md
 - [ ] T025 [US3] Execute manual validation scenarios and log results in manual-validation/us3-results.md
 
@@ -176,7 +179,8 @@ Examples of foundational tasks (adjust based on your project):
 
 ### Within Each User Story
 
-- Automated tests MUST NOT be added; manual validation tasks are required instead
+- Write Vitest tests for lib/ logic alongside (or before) the implementation; `npm test` MUST pass
+- Manual validation tasks remain required for UI scenarios
 - Models before services
 - Services before endpoints
 - Core implementation before integration
@@ -214,7 +218,7 @@ Task: "Create [Entity2] model in src/models/[entity2].py"
 1. Complete Phase 1: Setup
 2. Complete Phase 2: Foundational (CRITICAL - blocks all stories)
 3. Complete Phase 3: User Story 1
-4. **STOP and VALIDATE**: Validate User Story 1 manually and record evidence
+4. **STOP and VALIDATE**: Run `npm test`, validate User Story 1 UI manually and record evidence
 5. Deploy/demo if ready
 
 ### Incremental Delivery
@@ -243,7 +247,8 @@ With multiple developers:
 - [P] tasks = different files, no dependencies
 - [Story] label maps task to specific user story for traceability
 - Each user story should be independently completable and validatable
-- Do not create automated test tasks; use manual validation checklists and evidence
+- Include Vitest test tasks for lib/ logic; use manual validation checklists and evidence for UI
+- Do not add E2E tests unless justified in plan.md
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence

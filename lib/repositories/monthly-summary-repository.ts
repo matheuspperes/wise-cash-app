@@ -1,4 +1,5 @@
-import { listTransactions } from "@/lib/repositories/transaction-repository";
+import type { TransactionRecord } from "@/lib/repositories/local-finance-contracts";
+import { byDateDescThenIdAsc, listTransactions } from "@/lib/repositories/transaction-repository";
 import { listCurrentMonthTransactionRows } from "@/lib/services/current-month-expenses";
 import { formatMonthYearLabel } from "@/lib/formatting/ptbr";
 import { CurrentMonthTransactionRow, MonthlyExpenseHistoryRow, MonthlyTransactionHistoryRow } from "@/lib/ui/dashboard-history-types";
@@ -16,8 +17,7 @@ export type MonthlySummaryContext = {
   latest: MonthlyPoint;
 };
 
-export async function getMonthlySummary(months: number | null = 12, ownerScope?: string) {
-  const txs = await listTransactions({}, ownerScope);
+export function buildMonthlySummary(txs: TransactionRecord[], months: number | null = 12): MonthlyPoint[] {
   const bucket = new Map<string, MonthlyPoint>();
 
   for (const tx of txs) {
@@ -42,8 +42,12 @@ export async function getMonthlySummary(months: number | null = 12, ownerScope?:
   return realSeries.map((point) => ({ ...point, month: formatMonthYearLabel(point.monthRef) }));
 }
 
-export async function getMonthlySummaryContext(months: number | null = 12, ownerScope?: string): Promise<MonthlySummaryContext> {
-  const series = await getMonthlySummary(months, ownerScope);
+export async function getMonthlySummary(months: number | null = 12, ownerScope?: string) {
+  return buildMonthlySummary(await listTransactions({}, ownerScope), months);
+}
+
+export function buildMonthlySummaryContext(txs: TransactionRecord[], months: number | null = 12): MonthlySummaryContext {
+  const series = buildMonthlySummary(txs, months);
   const latest = series[series.length - 1] ?? { monthRef: "", month: "", income: 0, expense: 0, net: 0 };
 
   return {
@@ -52,10 +56,13 @@ export async function getMonthlySummaryContext(months: number | null = 12, owner
   };
 }
 
-export async function listFullTransactionsHistoryRows(ownerScope?: string): Promise<MonthlyTransactionHistoryRow[]> {
-  return (await listTransactions({}, ownerScope))
-    .sort((a, b) => (a.transactionDate < b.transactionDate ? 1 : -1))
-    .map((tx) => ({
+export async function getMonthlySummaryContext(months: number | null = 12, ownerScope?: string): Promise<MonthlySummaryContext> {
+  return buildMonthlySummaryContext(await listTransactions({}, ownerScope), months);
+}
+
+/** Maps transactions (any order) to history rows, newest first. */
+export function buildFullTransactionsHistoryRows(txs: TransactionRecord[]): MonthlyTransactionHistoryRow[] {
+  return [...txs].sort(byDateDescThenIdAsc).map((tx) => ({
       id: tx.id,
       date: tx.transactionDate,
       description: tx.name,
@@ -66,6 +73,10 @@ export async function listFullTransactionsHistoryRows(ownerScope?: string): Prom
       source: tx.source,
       recurrenceRuleId: tx.recurrenceRuleId,
     }));
+}
+
+export async function listFullTransactionsHistoryRows(ownerScope?: string): Promise<MonthlyTransactionHistoryRow[]> {
+  return buildFullTransactionsHistoryRows(await listTransactions({}, ownerScope));
 }
 
 // Legacy alias retained for compatibility with existing references.

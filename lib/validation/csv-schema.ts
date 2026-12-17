@@ -1,5 +1,21 @@
 import { z } from "zod";
 
+import { isValidCivilDate } from "@/lib/formatting/civil-date";
+
+export const CSV_TEMPLATE_HEADERS = [
+  "Nome",
+  "Tipo",
+  "Categoria",
+  "Valor",
+  "Data",
+  "Observacoes",
+  "Recorrencia Ativa",
+  "Dia da Recorrencia",
+  "Tipo da Recorrencia",
+  "Quantidade de Meses",
+  "Modo da Recorrencia",
+] as const;
+
 // Raw CSV row schema (Portuguese headers)
 export const csvTemplateRowSchema = z.object({
   Nome: z.string(),
@@ -21,7 +37,7 @@ export const csvTemplateRowSchema = z.object({
   }
 
   const date = row.Data?.trim();
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!date || !isValidCivilDate(date)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Data inválida: use YYYY-MM-DD', path: ["Data"] });
   }
 

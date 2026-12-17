@@ -1,8 +1,9 @@
 "use client";
 
+import { TRANSACTIONS_MUTATED_EVENT } from "@/lib/ui/events";
 import { parseCsvText } from "@/lib/services/csv-parser";
-import { csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
-import { normalizeCsvToTransactionInput, normalizeText } from "@/lib/formatting/csv-normalization";
+import { CSV_TEMPLATE_HEADERS, csvTemplateRowSchema, CsvTemplateRow } from "@/lib/validation/csv-schema";
+import { normalizeCsvToTransactionInput, restoreCsvFormula } from "@/lib/formatting/csv-normalization";
 import { transactionSchema, TransactionInput } from "@/lib/validation/transaction-schema";
 import { bulkCreateFromCsv, listLocalTransactions } from "@/lib/services/local-transactions-gateway";
 import { getCategoryPresetsByType } from "@/lib/ui/transaction-category-presets";
@@ -21,19 +22,30 @@ export type CsvImportPreview = {
   knownCategories: string[];
 };
 
-const MODEL_HEADERS = [
-  'Nome',
-  'Tipo',
-  'Categoria',
-  'Valor',
-  'Data',
-  'Observacoes',
-  'Recorrencia Ativa',
-  'Dia da Recorrencia',
-  'Tipo da Recorrencia',
-  'Quantidade de Meses',
-  'Modo da Recorrencia',
-];
+const MODEL_HEADERS = CSV_TEMPLATE_HEADERS;
+
+const FORMULA_TEXT_FIELDS = new Set(['Nome', 'Categoria', 'Observacoes']);
+
+function displayRawValue(field: string, value: string | undefined) {
+  return value !== undefined && FORMULA_TEXT_FIELDS.has(field) ? restoreCsvFormula(value.trim()) : value;
+}
+
+// Single duplicate-key builder used by preview and confirm, for existing transactions and new rows.
+// Name and category are compared accent/case-insensitively (normalizeTextForSearch); the category is
+// first passed through correctCategoryLabel so stored and imported labels are comparable.
+export function buildDuplicateKey(parts: { name: string; type: string; amount: number; transactionDate: string; category: string }) {
+  const name = normalizeTextForSearch(parts.name);
+  const category = normalizeTextForSearch(correctCategoryLabel(parts.category));
+  return `${name}|${parts.type}|${parts.amount.toFixed(2)}|${parts.transactionDate}|${category}`;
+}
+
+function buildExistingKeySet(items: Awaited<ReturnType<typeof listLocalTransactions>>["items"]) {
+  const keys = new Set<string>();
+  for (const tx of items ?? []) {
+    keys.add(buildDuplicateKey({ name: tx.name, type: tx.type, amount: tx.amount, transactionDate: tx.transactionDate, category: tx.categoryName || tx.categoryId || "" }));
+  }
+  return keys;
+}
 
 export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> {
   const { headers, rows } = parseCsvText(text);
@@ -60,17 +72,14 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
 
   const existing = await listLocalTransactions({});
   const existingItems = existing.items ?? [];
-  const existingKeySet = new Set<string>();
   for (const tx of existingItems) {
     const categoryLabel = correctCategoryLabel(tx.categoryName || tx.categoryId || "");
     const categoryKey = normalizeTextForSearch(categoryLabel);
     if (categoryKey && !knownCategories.has(categoryKey)) {
       knownCategories.set(categoryKey, categoryLabel);
     }
-
-    const key = `${tx.name.trim().toLowerCase()}|${tx.type}|${String(tx.amount)}|${tx.transactionDate}|${categoryLabel.trim().toLowerCase()}`;
-    existingKeySet.add(key);
   }
+  const seenKeys = buildExistingKeySet(existingItems);
 
   rows.forEach((rowValues, idx) => {
     const lineNumber = idx + 2; // account for header row
@@ -84,7 +93,7 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
     const result = csvTemplateRowSchema.safeParse(rowObj as CsvTemplateRow);
     if (!result.success) {
       for (const issue of result.error.issues) {
-        errors.push({ lineNumber, field: issue.path[0] as string || 'row', message: issue.message, value: rowObj[issue.path[0] as string] });
+        errors.push({ lineNumber, field: issue.path[0] as string || 'row', message: issue.message, value: displayRawValue(issue.path[0] as string, rowObj[issue.path[0] as string]) });
       }
       return;
     }
@@ -96,7 +105,8 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
       return;
     }
 
-    const rawCategory = normalizeText(rowObj['Categoria']);
+    // Single source of truth: category already restored (formula prefix removed) by normalization.
+    const rawCategory = input.categoryId;
     if (!rawCategory) {
       errors.push({ lineNumber, field: 'Categoria', message: 'Categoria obrigatoria.', value: rawCategory });
       return;
@@ -123,11 +133,12 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
     }
 
     // Duplicate detection
-    const key = `${input.name.trim().toLowerCase()}|${input.type}|${String(input.amount)}|${input.transactionDate}|${input.categoryId.trim().toLowerCase()}`;
-    if (existingKeySet.has(key)) {
-      errors.push({ lineNumber, field: 'duplicate', message: 'Linha duplicada: transacao ja existe', value: `${input.name}` });
+    const key = buildDuplicateKey({ name: input.name, type: input.type, amount: input.amount, transactionDate: input.transactionDate, category: input.categoryId });
+    if (seenKeys.has(key)) {
+      errors.push({ lineNumber, field: 'duplicate', message: 'Linha duplicada: transacao ja existe ou repetida no arquivo', value: `${input.name}` });
       return;
     }
+    seenKeys.add(key);
 
     validRows.push({ lineNumber, input });
   });
@@ -145,37 +156,35 @@ export async function parseCsvTemplate(text: string): Promise<CsvImportPreview> 
   };
 }
 
-export async function confirmCsvImport(preview: CsvImportPreview) {
-  let duplicateSkipped = 0;
-  const existing = await listLocalTransactions({});
-  const existingItems = existing.items ?? [];
-  const existingKeySet = new Set<string>();
-  for (const tx of existingItems) {
-    const key = `${tx.name.trim().toLowerCase()}|${tx.type}|${String(tx.amount)}|${tx.transactionDate}|${(tx.categoryName || tx.categoryId || '').trim().toLowerCase()}`;
-    existingKeySet.add(key);
-  }
+export type CsvImportSkip = { lineNumber?: number; reason: string };
 
-  const toCreate = preview.validRows
-    .map((row) => row.input)
-    .filter((input) => {
-      const key = `${input.name.trim().toLowerCase()}|${input.type}|${String(input.amount)}|${input.transactionDate}|${input.categoryId.trim().toLowerCase()}`;
-      if (existingKeySet.has(key)) {
-        duplicateSkipped += 1;
-        return false;
-      }
-      return true;
-    });
+export async function confirmCsvImport(preview: CsvImportPreview) {
+  const skippedReasons: CsvImportSkip[] = [];
+  const existing = await listLocalTransactions({});
+  const seenKeys = buildExistingKeySet(existing.items);
+
+  const toCreate: { lineNumber: number; input: TransactionInput }[] = [];
+  for (const row of preview.validRows) {
+    const { input } = row;
+    const key = buildDuplicateKey({ name: input.name, type: input.type, amount: input.amount, transactionDate: input.transactionDate, category: input.categoryId });
+    if (seenKeys.has(key)) {
+      skippedReasons.push({ lineNumber: row.lineNumber, reason: "Duplicada: transacao igual ja existe ou aparece antes no arquivo." });
+      continue;
+    }
+    seenKeys.add(key);
+    toCreate.push(row);
+  }
+  const duplicateSkipped = skippedReasons.length;
 
   const result = await bulkCreateFromCsv(toCreate);
-  const created = result.created;
-  const skipped = result.skipped + duplicateSkipped;
+  skippedReasons.push(...result.skippedReasons);
 
   // notify app of mutation
   try {
-    window.dispatchEvent(new Event('wisecash:transactions-mutated'));
+    window.dispatchEvent(new Event(TRANSACTIONS_MUTATED_EVENT));
   } catch {
     // ignore in non-browser contexts
   }
 
-  return { created, skipped };
+  return { created: result.created, skipped: skippedReasons.length, duplicateSkipped, skippedReasons };
 }

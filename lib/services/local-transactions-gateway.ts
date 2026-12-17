@@ -1,4 +1,6 @@
+import { RecurrenceRuleRecord, TransactionRecord } from "@/lib/repositories/local-finance-contracts";
 import { softDeleteTransaction } from "@/lib/repositories/transaction-repository";
+import { getDexieDb } from "@/lib/storage/dexie-db";
 import { searchTransactions } from "@/lib/repositories/transaction-search";
 import { getLocalDashboardSummary, reconcileAfterRecurrenceMutation } from "@/lib/services/local-dashboard-summary";
 import {
@@ -12,8 +14,8 @@ import {
 } from "@/lib/services/recurrence-service";
 import { StorageUnavailableError, assertLocalStorageAvailable } from "@/lib/storage/local-storage-health";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
-import { patchTransaction, createTransactionFromInput } from "@/lib/services/transaction-service";
-import { TransactionInput } from "@/lib/validation/transaction-schema";
+import { patchTransaction, createTransactionFromInput, buildRecordsFromInput } from "@/lib/services/transaction-service";
+import { TransactionInput, transactionSchema } from "@/lib/validation/transaction-schema";
 
 type QueryParams = {
   from?: string;
@@ -46,32 +48,56 @@ export async function createLocalTransaction(input: TransactionInput) {
   try {
     assertLocalStorageAvailable();
     const ownerScope = getActiveOwnerScope();
+    // createTransactionFromInput already reconciles recurrence.
     const transaction = await createTransactionFromInput(input, ownerScope);
-    await reconcileAfterRecurrenceMutation(ownerScope);
     return { transaction };
   } catch (error) {
     return mapStorageError(error);
   }
 }
 
-export async function bulkCreateFromCsv(inputs: TransactionInput[]) {
+export type BulkCsvRow = { lineNumber?: number; input: TransactionInput };
+export type BulkCsvSkip = { lineNumber?: number; reason: string };
+
+export async function bulkCreateFromCsv(rows: BulkCsvRow[]) {
   try {
     assertLocalStorageAvailable();
     const ownerScope = getActiveOwnerScope();
-    let created = 0;
-    let skipped = 0;
+    const now = new Date().toISOString();
+    const skippedReasons: BulkCsvSkip[] = [];
+    const rules: RecurrenceRuleRecord[] = [];
+    const transactions: TransactionRecord[] = [];
 
-    for (const input of inputs) {
+    // Phase 1: validate/normalize everything in memory.
+    for (const row of rows) {
+      const check = transactionSchema.safeParse(row.input);
+      if (!check.success) {
+        skippedReasons.push({ lineNumber: row.lineNumber, reason: check.error.issues[0]?.message ?? "Linha invalida." });
+        continue;
+      }
+
       try {
-        await createTransactionFromInput(input, ownerScope);
-        created += 1;
-      } catch {
-        skipped += 1;
+        const built = buildRecordsFromInput(row.input, ownerScope, now);
+        if (built.rule) rules.push(built.rule);
+        transactions.push(built.transaction);
+      } catch (error) {
+        skippedReasons.push({ lineNumber: row.lineNumber, reason: error instanceof Error ? error.message : "Linha invalida." });
       }
     }
 
-    await reconcileAfterRecurrenceMutation(ownerScope);
-    return { created, skipped };
+    // Phase 2: single atomic write; any failure rolls back the whole import.
+    if (transactions.length > 0) {
+      const db = getDexieDb();
+      await db.transaction("rw", db.transactions, db.recurrenceRules, async () => {
+        if (rules.length > 0) await db.recurrenceRules.bulkAdd(rules);
+        await db.transactions.bulkAdd(transactions);
+      });
+
+      // Phase 3: reconcile once.
+      await reconcileAfterRecurrenceMutation(ownerScope);
+    }
+
+    return { created: transactions.length, skipped: skippedReasons.length, skippedReasons };
   } catch (error) {
     return mapStorageError(error);
   }

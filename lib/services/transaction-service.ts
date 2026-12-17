@@ -1,57 +1,73 @@
-import { createTransaction, findTransactionById, updateTransaction } from "@/lib/repositories/transaction-repository";
-import { TransactionRecord } from "@/lib/repositories/local-finance-contracts";
-import { createRecurrenceRule, reconcileRecurrence } from "@/lib/services/recurrence-service";
+import { buildTransactionRecord, createTransaction, findTransactionById, updateTransaction } from "@/lib/repositories/transaction-repository";
+import { RecurrenceRuleRecord, TransactionRecord } from "@/lib/repositories/local-finance-contracts";
+import { RecurrenceRuleInput, buildRecurrenceRuleRecord, createRecurrenceRule, reconcileRecurrence } from "@/lib/services/recurrence-service";
 import { correctCategoryLabel } from "@/lib/ui/category-label-corrections";
 import { normalizeAmount } from "@/lib/validation/amount-normalization";
 import { TransactionInput } from "@/lib/validation/transaction-schema";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
 
-export async function createTransactionFromInput(input: TransactionInput, ownerScope = getActiveOwnerScope()) {
-  const correctedCategory = correctCategoryLabel(input.categoryId);
-  const amount = normalizeAmount(input.amount);
+/** Pure: the recurrence rule input implied by a transaction input, or null when recurrence is off. */
+export function buildRecurrenceRuleInputFromTransactionInput(input: TransactionInput): RecurrenceRuleInput | null {
+  if (!(input.recurrence?.enabled && input.recurrence.dayOfMonth && input.recurrence.recurrenceType)) {
+    return null;
+  }
 
-  const recurrenceRuleId =
-    input.recurrence?.enabled && input.recurrence.dayOfMonth && input.recurrence.recurrenceType
-      ? (
-          await createRecurrenceRule(
-            {
-              dayOfMonth: input.recurrence.dayOfMonth,
-              recurrenceType: input.recurrence.recurrenceType,
-              unlimitedMode: input.recurrence.unlimitedMode,
-              maxCycles: input.recurrence.maxCycles,
-              template: {
-                name: input.name,
-                type: input.type,
-                categoryId: input.categoryId,
-                categoryName: correctedCategory,
-                amount,
-                notes: input.notes,
-                startDate: input.transactionDate,
-              },
-            },
-            ownerScope,
-          )
-        ).id
-      : null;
+  return {
+    dayOfMonth: input.recurrence.dayOfMonth,
+    recurrenceType: input.recurrence.recurrenceType,
+    unlimitedMode: input.recurrence.unlimitedMode,
+    maxCycles: input.recurrence.maxCycles,
+    template: {
+      name: input.name,
+      type: input.type,
+      categoryId: input.categoryId,
+      categoryName: correctCategoryLabel(input.categoryId),
+      amount: normalizeAmount(input.amount),
+      notes: input.notes,
+      startDate: input.transactionDate,
+    },
+  };
+}
 
-  const transaction: Omit<TransactionRecord, "nameNormalized" | "categoryNameNormalized" | "notesNormalized"> = {
-    id: crypto.randomUUID(),
+/** Pure: the complete transaction record (normalized fields included) for an input. */
+export function buildTransactionRecordFromInput(
+  input: TransactionInput,
+  ownerScope: string,
+  recurrenceRuleId: string | null,
+  now: string = new Date().toISOString(),
+  id: string = crypto.randomUUID(),
+): TransactionRecord {
+  return buildTransactionRecord({
+    id,
     ownerScope,
     name: input.name,
     type: input.type,
     categoryId: input.categoryId,
-    categoryName: correctedCategory,
-    amount,
+    categoryName: correctCategoryLabel(input.categoryId),
+    amount: normalizeAmount(input.amount),
     transactionDate: input.transactionDate,
     recurrenceRuleId,
     notes: input.notes,
     source: "manual",
     status: "active",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+    createdAt: now,
+    updatedAt: now,
+  });
+}
 
-  const created = await createTransaction(transaction);
+/** Pure: the rule (if any) and transaction records a new input produces, without touching the DB. */
+export function buildRecordsFromInput(input: TransactionInput, ownerScope: string, now: string = new Date().toISOString()) {
+  const ruleInput = buildRecurrenceRuleInputFromTransactionInput(input);
+  const rule: RecurrenceRuleRecord | null = ruleInput ? buildRecurrenceRuleRecord(ruleInput, ownerScope, now) : null;
+  const transaction = buildTransactionRecordFromInput(input, ownerScope, rule ? rule.id : null, now);
+  return { rule, transaction };
+}
+
+export async function createTransactionFromInput(input: TransactionInput, ownerScope = getActiveOwnerScope()) {
+  const ruleInput = buildRecurrenceRuleInputFromTransactionInput(input);
+  const recurrenceRuleId = ruleInput ? (await createRecurrenceRule(ruleInput, ownerScope)).id : null;
+
+  const created = await createTransaction(buildTransactionRecordFromInput(input, ownerScope, recurrenceRuleId));
   await reconcileRecurrence(ownerScope);
 
   return created;

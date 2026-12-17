@@ -4,25 +4,12 @@ import { listLocalTransactions } from "@/lib/services/local-transactions-gateway
 import { getDexieDb } from "@/lib/storage/dexie-db";
 import { getActiveOwnerScope } from "@/lib/storage/scoped-db";
 import { assertLocalStorageAvailable } from "@/lib/storage/local-storage-health";
+import { escapeCsvValue, neutralizeCsvFormula } from "@/lib/formatting/csv-normalization";
+import { CSV_TEMPLATE_HEADERS } from "@/lib/validation/csv-schema";
 import { RecurrenceRuleRecord } from "@/lib/repositories/local-finance-contracts";
 
-const MODEL_HEADERS = [
-  "Nome",
-  "Tipo",
-  "Categoria",
-  "Valor",
-  "Data",
-  "Observacoes",
-  "Recorrencia Ativa",
-  "Dia da Recorrencia",
-  "Tipo da Recorrencia",
-  "Quantidade de Meses",
-  "Modo da Recorrencia",
-];
-
-function escapeCsvValue(value: string | number | null | undefined) {
-  const str = value === null || value === undefined ? "" : String(value);
-  return `"${str.replace(/"/g, "\"\"")}"`;
+function buildHeaderRow() {
+  return CSV_TEMPLATE_HEADERS.map(escapeCsvValue).join(",");
 }
 
 function formatAmount(value: number) {
@@ -45,20 +32,17 @@ function mapRecurrenceMode(mode: string | null) {
   return "";
 }
 
-export function buildCsvTemplateHeader() {
-  return MODEL_HEADERS.slice();
-}
-
 export async function exportCsvTemplate(params?: { from?: string; to?: string }) {
   assertLocalStorageAvailable();
   const ownerScope = getActiveOwnerScope();
-  const { items } = await listLocalTransactions({
-    from: params?.from,
-    to: params?.to,
-  });
-
   const db = getDexieDb();
-  const rules = await db.recurrenceRules.toArray();
+  const [{ items }, rules] = await Promise.all([
+    listLocalTransactions({
+      from: params?.from,
+      to: params?.to,
+    }),
+    db.recurrenceRules.toArray(),
+  ]);
   const ruleMap = new Map<string, RecurrenceRuleRecord>();
   for (const rule of rules) {
     if (rule.ownerScope === ownerScope) {
@@ -66,7 +50,7 @@ export async function exportCsvTemplate(params?: { from?: string; to?: string })
     }
   }
 
-  const headerRow = MODEL_HEADERS.map(escapeCsvValue).join(",");
+  const headerRow = buildHeaderRow();
   const rows = (items ?? []).map((tx) => {
     const rule = tx.recurrenceRuleId ? ruleMap.get(tx.recurrenceRuleId) : undefined;
     const recurrenceActive = Boolean(rule && rule.isActive);
@@ -75,12 +59,12 @@ export async function exportCsvTemplate(params?: { from?: string; to?: string })
     const recurrenceMode = recurrenceActive ? mapRecurrenceMode(rule?.unlimitedMode ?? null) : "";
 
     const row = [
-      tx.name,
+      neutralizeCsvFormula(tx.name),
       mapTypeToLabel(tx.type),
-      tx.categoryName || tx.categoryId,
+      neutralizeCsvFormula(tx.categoryName || tx.categoryId),
       formatAmount(tx.amount),
       tx.transactionDate,
-      tx.notes ?? "",
+      neutralizeCsvFormula(tx.notes ?? ""),
       recurrenceActive ? "Sim" : "Nao",
       recurrenceActive ? String(rule?.dayOfMonth ?? "") : "",
       recurrenceType,
@@ -105,6 +89,6 @@ export function downloadCsvFile(filename: string, content: string) {
 }
 
 export function buildEmptyCsvTemplate() {
-  const headerRow = MODEL_HEADERS.map(escapeCsvValue).join(",");
+  const headerRow = buildHeaderRow();
   return `${headerRow}\n`;
 }

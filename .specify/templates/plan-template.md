@@ -35,7 +35,7 @@
 - Intentional Simplicity: no speculative abstractions without explicit justification
 - Personal-Use Value: feature value is direct for personal usage and low operational friction
 - Practical Modernity: stack choices are current and actively maintained
-- No Automated Tests: validation strategy is manual, scenario-based, and documented
+- Logic Tests: Vitest unit tests planned for new/changed lib/ behavior; manual scenarios documented for UI
 
 ## Project Structure
 
@@ -67,8 +67,8 @@ src/
 ├── cli/
 └── lib/
 
-tests/
-└── manual-validation/
+manual-validation/   # manual UI scenarios
+# Vitest tests are colocated: lib/**/*.test.ts
 
 # [REMOVE IF UNUSED] Option 2: Web application (when "frontend" + "backend" detected)
 backend/
@@ -90,7 +90,7 @@ api/
 └── [same as backend above]
 
 ios/ or android/
-└── [platform-specific structure: feature modules, UI flows, platform tests]
+└── [platform-specific structure: feature modules, UI flows, platform validation]
 ```
 
 **Structure Decision**: [Document the selected structure and reference the real
